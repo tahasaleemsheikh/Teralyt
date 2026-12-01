@@ -115,7 +115,7 @@ export default function MapPage() {
     if (window.TerralytBG) window.TerralytBG.paused = true;              // free the GPU for the map
     const pick = p => setPanel(p ? { kind: 'pick', p } : null);
     const hover = (p, pos) => { const t = tipRef.current; if (!t) return; if (!p || !pos) { t.hidden = true; return; } t.hidden = false; t.textContent = p.landmark ? p.name : p.plot_no + ' · ' + p.status + ' · ' + p.dev_class; t.style.left = pos.x + 'px'; t.style.top = pos.y + 'px'; };
-    const model = Society3D(modelEl.current, { audit: q.get('audit') === '1', quality: q.get('quality'), onPick: pick, onHover: hover, onBlock: b => setPanel({ kind: 'block', b }), onStatus: (s, m) => { if (viewRef.current === 'model') status(s, m); }, layer });
+    const model = Society3D(modelEl.current, { audit: q.get('audit') === '1', quality: q.get('quality') || 'high', onPick: pick, onHover: hover, onBlock: b => setPanel({ kind: 'block', b }), onStatus: (s, m) => { if (viewRef.current === 'model') status(s, m); }, layer });
     modelRef.current = model; window.__map = model;
     model.ready.then(() => {
       setReady(true);
@@ -230,8 +230,6 @@ export default function MapPage() {
           <div className="seg" role="radiogroup" aria-label="Time of day">{TIMES.map(t => <button key={t} role="radio" aria-checked={time === t} className={time === t ? 'on' : ''} title={'Show the society ' + (t === 'day' ? 'by day' : 'in the ' + t)} onClick={() => pickTime(t)}>{TICON[t]} {TLAB[t]}</button>)}</div>
           <button className={'btn ' + (ground === 'satellite' ? 'act' : 'o')} title="Show today's satellite photo under the plan" onClick={toggleGround}>{ground === 'satellite' ? '3D model ground' : 'Satellite photo'}</button>
           <button className={'btn ' + (touring ? 'act' : 'o')} title="Fly through the main places of FDA City" onClick={runTour}>{touring ? '■ Stop tour' : '▶ Tour'}</button>
-          <button className={'btn ' + (labels ? 'o' : 'act')} onClick={toggleLabels}>{labels ? 'Labels on' : 'Labels off'}</button>
-          <button className={'btn ' + (quality === 'auto' ? 'o' : 'act')} id="gq" title={QTIP[quality]} onClick={nextQuality}>Graphics: {QLAB[quality]}</button>
         </>}
         <button className="btn o" onClick={() => active().reset()}>Reset view</button>
         <button className="btn o" aria-label="Zoom in" onClick={() => active().zoomIn()}>+</button><button className="btn o" aria-label="Zoom out" onClick={() => active().zoomOut()}>−</button>
