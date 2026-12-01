@@ -1503,6 +1503,21 @@ def main():
         d["oneway"] = True
     if duals110:
         print(f"110 ft road: {len(duals110)} carriageways made one-way (keep left), {n_turned} turned")
+    # The 85 ft road inside Block A is mapped in OpenStreetMap as two plain lines 5 to 11 m apart (its two carriageways),
+    # not as one-way lines. Drawn as two 10 m roads they ran together into one four-lane road with no median. Like the
+    # 85 ft roads between the blocks, each line is one carriageway (keep left) with the thin planted median between them.
+    pool85 = [d for d in roads if d["cls"] == "road85"]
+    sides85 = [(d, twin_side(d, pool85)) for d in pool85]
+    n85 = 0
+    for d, side in sides85:
+        if side == 0:
+            continue                                     # a single 85 ft line: stays a two-way road
+        if side > 0:
+            d["line"] = LineString(list(d["line"].coords)[::-1])
+        d["cls"], d["oneway"] = "divider_half", True
+        n85 += 1
+    if n85:
+        print(f"85 ft road mapped as two plain lines: {n85} carriageways made one-way (keep left) with a centre median")
     surf = surface(ROW)
     carriage = surface(WIDTH)
     reserve = unary_union([d["line"].buffer(RESERVE[d["cls"]], cap_style=2, join_style=2) for d in roads if d["cls"] in RESERVE])
