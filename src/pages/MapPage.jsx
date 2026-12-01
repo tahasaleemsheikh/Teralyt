@@ -69,13 +69,14 @@ function Details({ p }) {
     {unk && <div className="note">Status Unknown. Contact the society office for confirmation.</div>}
     <p>Development <Badge t={p.dev_class} /> <span className="mut">area class{p.built_share_150m != null ? ' · ' + Math.round(p.built_share_150m * 100) + '% of plots within 150 m are built' : ''}</span></p>
     <table className="kv2"><tbody>
+      <tr><th>Plot size</th><td>{p.size}{p.marla ? <span className="mut"> · about {p.marla} marla measured</span> : null}</td></tr>
+      <tr><th>Built / vacant</th><td>{p.built ? 'Built' : 'Vacant'} <span className="mut">· from satellite building footprints</span></td></tr>
       <tr><th>Building</th><td>{bld}</td></tr>
       <tr><th>Plot number</th><td>{p.plot_number ? <>{p.plot_number} <span className="mut">({p.number_source})</span></> : <span className="mut">{p.number_source || 'Not known'}</span>}</td></tr>
       {p.sub_block && <tr><th>Sub-block</th><td>{p.sub_block} <span className="mut">(estimated from the nearest park)</span></td></tr>}
       <tr><th>Plot area</th><td>about {Math.round(p.area_m2)} m²{p.marla ? ` (about ${p.marla} marla)` : ''}</td></tr>
       <tr><th>Coordinates</th><td>{(+p.lat).toFixed(5)}, {(+p.lon).toFixed(5)}</td></tr>
-      <tr><th>Outline</th><td>{p.layout} ({p.accuracy})</td></tr>
-      <tr><th>Built / vacant</th><td>{p.built ? 'Built' : 'Vacant'} · from building footprints detected on satellite imagery</td></tr></tbody></table>
+      <tr><th>Outline</th><td>{p.layout} ({p.accuracy})</td></tr></tbody></table>
     <p style={{ marginTop: 14, display: 'flex', gap: 8, flexWrap: 'wrap' }}><Link className="btn" to={'/plot/' + p.id}>Plot details</Link><Link className="btn o" to={'/trends?id=' + p.id}>Trends &amp; forecast</Link></p>
     <p className="mut" style={{ fontSize: 12.5 }}>{so.updated ? 'Status recorded by the Society Head.' : 'The status shown is a sample value until society records are loaded: plot status must come from verified records, never from satellite imagery.'} The plot number is the one printed on the FDA City plan (read from the plan published on emap.pk); where the plan repeats a number inside a block, a letter is added. Heights are assumed at 3.5 m per storey.</p>
   </>);
@@ -225,13 +226,6 @@ export default function MapPage() {
       <p className="mut">Left-drag to pan, scroll to zoom. To turn and tilt: right-drag, Shift + drag, the arrow keys, or the buttons under the compass. Click any plot or building for details. Press F or the ⛶ button for full screen.</p>
       <div className="vt" role="tablist"><button className={view === 'model' ? 'act' : ''} role="tab" onClick={() => switchView('model')}>3D society model</button><button className={view === 'earth' ? 'act' : ''} role="tab" onClick={() => switchView('earth')}>Real-world map (CesiumJS)</button></div>
       <div className="tools">
-        <label className="lsel" title="Colour every plot on the map by one property. Click a plot to see all of its details.">
-          <span>Colour plots by</span>
-          <select value={layer} onChange={e => pickLayer(e.target.value)} aria-label="Colour plots by">
-            {LAYERS.map(([k, t]) => <option key={k} value={k}>{t}</option>)}
-          </select>
-        </label>
-        <span className="sep" />
         {view === 'model' && <>
           <div className="seg" role="radiogroup" aria-label="Time of day">{TIMES.map(t => <button key={t} role="radio" aria-checked={time === t} className={time === t ? 'on' : ''} title={'Show the society ' + (t === 'day' ? 'by day' : 'in the ' + t)} onClick={() => pickTime(t)}>{TICON[t]} {TLAB[t]}</button>)}</div>
           <button className={'btn ' + (ground === 'satellite' ? 'act' : 'o')} title="Show today's satellite photo under the plan" onClick={toggleGround}>{ground === 'satellite' ? '3D model ground' : 'Satellite photo'}</button>
