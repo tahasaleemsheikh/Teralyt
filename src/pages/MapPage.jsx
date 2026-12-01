@@ -225,7 +225,12 @@ export default function MapPage() {
       <p className="mut">Left-drag to pan, scroll to zoom. To turn and tilt: right-drag, Shift + drag, the arrow keys, or the buttons under the compass. Click any plot or building for details. Press F or the ⛶ button for full screen.</p>
       <div className="vt" role="tablist"><button className={view === 'model' ? 'act' : ''} role="tab" onClick={() => switchView('model')}>3D society model</button><button className={view === 'earth' ? 'act' : ''} role="tab" onClick={() => switchView('earth')}>Real-world map (CesiumJS)</button></div>
       <div className="tools">
-        {LAYERS.map(([k, t]) => <button key={k} className={'btn ' + (layer === k ? 'act' : 'o')} onClick={() => pickLayer(k)}>{t}</button>)}
+        <label className="lsel" title="Colour every plot on the map by one property. Click a plot to see all of its details.">
+          <span>Colour plots by</span>
+          <select value={layer} onChange={e => pickLayer(e.target.value)} aria-label="Colour plots by">
+            {LAYERS.map(([k, t]) => <option key={k} value={k}>{t}</option>)}
+          </select>
+        </label>
         <span className="sep" />
         {view === 'model' && <>
           <div className="seg" role="radiogroup" aria-label="Time of day">{TIMES.map(t => <button key={t} role="radio" aria-checked={time === t} className={time === t ? 'on' : ''} title={'Show the society ' + (t === 'day' ? 'by day' : 'in the ' + t)} onClick={() => pickTime(t)}>{TICON[t]} {TLAB[t]}</button>)}</div>
