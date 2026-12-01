@@ -115,7 +115,7 @@ export default function MapPage() {
     if (window.TerralytBG) window.TerralytBG.paused = true;              // free the GPU for the map
     const pick = p => setPanel(p ? { kind: 'pick', p } : null);
     const hover = (p, pos) => { const t = tipRef.current; if (!t) return; if (!p || !pos) { t.hidden = true; return; } t.hidden = false; t.textContent = p.landmark ? p.name : p.plot_no + ' · ' + p.status + ' · ' + p.dev_class; t.style.left = pos.x + 'px'; t.style.top = pos.y + 'px'; };
-    const model = Society3D(modelEl.current, { audit: q.get('audit') === '1', quality: q.get('quality') || 'high', onPick: pick, onHover: hover, onBlock: b => setPanel({ kind: 'block', b }), onStatus: (s, m) => { if (viewRef.current === 'model') status(s, m); }, layer });
+    const model = Society3D(modelEl.current, { audit: q.get('audit') === '1', quality: q.get('quality') || 'medium', onPick: pick, onHover: hover, onBlock: b => setPanel({ kind: 'block', b }), onStatus: (s, m) => { if (viewRef.current === 'model') status(s, m); }, layer });
     modelRef.current = model; window.__map = model;
     model.ready.then(() => {
       setReady(true);

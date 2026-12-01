@@ -1059,14 +1059,23 @@ const isLand = isLandF, isInner = f => f.properties.layer === 'inner';
     stepCars(0);
   }
   const _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _p = new THREE.Vector3(), _s = new THREE.Vector3(1, 1, 1), _up = new THREE.Vector3(0, 1, 0);
+  // a point of a path at distance s along it (clamped to the path), and the path's unit direction there
+  function pathAt(pa, s) {
+    s = Math.max(0, Math.min(pa.len, s));
+    let k = 1; while (k < pa.cum.length - 1 && pa.cum[k] < s) k++;
+    const a = pa.pts[k - 1], b = pa.pts[k], seg = pa.cum[k] - pa.cum[k - 1] || 1, t = (s - pa.cum[k - 1]) / seg;
+    return [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
+  }
   function stepCars(dt) {
     if (!carSystem) return;
     const { cars, body, lights } = carSystem;
     cars.forEach((car, i) => {
       const pa = car.pa; car.s = (car.s + car.v * dt * car.dir + pa.len) % pa.len;
-      let k = 1; while (k < pa.cum.length - 1 && pa.cum[k] < car.s) k++;
-      const a = pa.pts[k - 1], b = pa.pts[k], seg = pa.cum[k] - pa.cum[k - 1] || 1, t = (car.s - pa.cum[k - 1]) / seg;
-      const dx = (b[0] - a[0]) / seg, dy = (b[1] - a[1]) / seg, x = a[0] + (b[0] - a[0]) * t - dy * car.lane, y = a[1] + (b[1] - a[1]) * t + dx * car.lane;
+      // the heading is taken over 8 m of the road, so a car turns smoothly through a bend in the centre line instead
+      // of snapping to each segment (which left it standing across the lanes at a junction)
+      const c = pathAt(pa, car.s), f = pathAt(pa, car.s + 4), r = pathAt(pa, car.s - 4);
+      let dx = f[0] - r[0], dy = f[1] - r[1]; const L = Math.hypot(dx, dy) || 1; dx /= L; dy /= L;
+      const x = c[0] - dy * car.lane, y = c[1] + dx * car.lane;
       _q.setFromAxisAngle(_up, Math.atan2(dy * car.dir, dx * car.dir));
       _m.compose(_p.set(x, Y.road, -y), _q, _s); body.setMatrixAt(i, _m); lights.setMatrixAt(i, _m);
     });
@@ -1587,8 +1596,8 @@ const isLand = isLandF, isInner = f => f.properties.layer === 'inner';
   let last = performance.now(), lastMini = 0, shadowD = 0, lastTiles = 0;
   // graphics quality. 'auto': ambient occlusion goes on once the device draws a frame in under 20 ms without it
   // (measured for 2.5 s after loading) and off again if frames then take over 34 ms. 'high': on, and details drawn
-  // further out. 'fast': off, details only close by. Weak devices (lowEnd) never switch it on by themselves.
-  api.quality = ['auto', 'high', 'fast'].includes(opts.quality) ? opts.quality : 'auto';
+  // further out. 'medium': off, details at the normal distance. 'fast': off, details only close by. Weak devices (lowEnd) never switch it on by themselves.
+  api.quality = ['auto', 'high', 'medium', 'fast'].includes(opts.quality) ? opts.quality : 'auto';
   let frameMs = 16, autoState = 'wait', autoT = 0;
   function autoQuality(now, ms) {
     frameMs += (ms - frameMs) * .05;
@@ -1598,7 +1607,7 @@ const isLand = isLandF, isInner = f => f.properties.layer === 'inner';
     if (autoState === 'on' && aoOn && now - autoT > 4000 && frameMs > 34) { autoState = 'off'; setAO(false); }
   }
   function setQuality(q) {
-    api.quality = ['auto', 'high', 'fast'].includes(q) ? q : 'auto';
+    api.quality = ['auto', 'high', 'medium', 'fast'].includes(q) ? q : 'auto';
     if (api.quality === 'high') setAO(true);
     else { setAO(false); if (api.quality === 'auto') { autoState = built ? 'measure' : 'wait'; autoT = performance.now(); frameMs = 16; } }
     updateLod(true);
