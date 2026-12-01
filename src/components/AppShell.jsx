@@ -46,7 +46,9 @@ export default function AppShell({ children, wide }) {
         <div className="main">
           <div className="top">
             <Link className="mb" to="/"><Logo />Terralyt</Link>
-            <SearchBox id="tsq" placeholder="Search plot, block, facility or coordinates…" />
+            {loc.pathname === '/map'                          /* the map has its own search, which flies to the plot */
+              ? <span style={{ flex: 1 }} />
+              : <SearchBox id="tsq" placeholder="Search plot, block, facility or coordinates…" />}
             {s ? (
               <div className={'um' + (menu ? ' open' : '')} ref={um}>
                 <button className="chip" onClick={() => setMenu(m => !m)} aria-haspopup="true" aria-expanded={menu}><span className="av">{(s.name || '?')[0].toUpperCase()}</span><span className="unm">{s.name}</span></button>
