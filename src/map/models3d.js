@@ -314,7 +314,7 @@ export function createMaterials({ lite = false } = {}) {
     lattice: S('#9aa1a8', { metalness: .6, roughness: .4, wireframe: true }),
     gold: S('#d6a840', { metalness: .85, roughness: .28 }), domeGreen: S('#2e8a57', { metalness: .25, roughness: .35 }), domeWhite: S('#f5f3ee', { roughness: .35 }),
     glass: S('#6b93ab', { metalness: .55, roughness: .08 }), darkGlass: S('#2a3640', { metalness: .4, roughness: .15 }),
-    nalaWater: S('#4d4a36', { metalness: 0, roughness: .62 }),        // a storm drain: dull, murky grey-brown water, not a clear pool
+    nalaWater: S('#2f3a2a', { metalness: .05, roughness: .28 }),       // a storm drain: dark, murky green-grey water with a wet sheen, not a clear pool
     plotground: T(metres(groundTex('#b7a67f', ['#a8976f', '#c4b48e', '#9c9468', '#b0a078'], 5000, 21, null), 8)),
     plotMap: groundTex('#f4f1ea', ['#e6e0d2', '#ffffff', '#dcd5c2', '#ece6d6'], 2600, 22, (g, w, h) => { const r = rng(9); g.globalAlpha = .22; for (let i = 0; i < 60; i++) { g.fillStyle = r() < .5 ? '#c9d1a8' : '#d8cfb6'; g.beginPath(); g.arc(r() * w, r() * h, 3 + r() * 9, 0, 2 * PI); g.fill(); } g.globalAlpha = 1; }),
     kerb: new THREE.MeshStandardMaterial({ map: tex(cv(64, 8, (g) => { g.fillStyle = '#e8c21a'; g.fillRect(0, 0, 32, 8); g.fillStyle = '#1c1c1c'; g.fillRect(32, 0, 32, 8); })), roughness: .7, side: THREE.DoubleSide }),
@@ -391,7 +391,7 @@ export function createMaterials({ lite = false } = {}) {
     };
   };
   M.water.normalMap = waterNormals(); M.water.normalMap.repeat.set(.08, .08); M.water.normalScale = new THREE.Vector2(.7, .7); M.water.roughness = .06; ripples(M.water, '.37');
-  M.nalaWater.normalMap = waterNormals(); M.nalaWater.normalMap.repeat.set(.12, .12); M.nalaWater.normalScale = new THREE.Vector2(.18, .18); ripples(M.nalaWater, '.29');
+  M.nalaWater.normalMap = waterNormals(); M.nalaWater.normalMap.repeat.set(.12, .12); M.nalaWater.normalScale = new THREE.Vector2(.3, .3); ripples(M.nalaWater, '.29');
   return M;
 }
 
