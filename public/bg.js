@@ -476,7 +476,7 @@
 
       /* baked forest / tree-line, back row first */
       if (T.bake && T.kinds) {
-        var vs = [], v, ht, kind, row, step;
+        var vs = [], v, ht, kind, row;
         for (k = 0; k < 4; k++) {
           kind = T.kinds[k % T.kinds.length]; ht = H * (T.h[0] + r() * (T.h[1] - T.h[0]));
           vs.push(mkTree(ht, kind, (r() * 1000) | 0, palFor(kind, k), { shadow: false }));

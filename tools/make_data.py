@@ -7,10 +7,10 @@ Sources (all in tools/source/):
                           (Advice Associates / fdacity.pk). Each map sheet has its own control
                           points; parks, schools, mosques, zones and named roads are given in
                           sheet pixels, with the official area in kanal where the map prints it.
-  * sheet_layout.json     plot cells read off the official block maps by tools/trace_plots.py
-                          (each sheet registered to the OpenStreetMap streets). Where the print is clear
-                          the plots are these official outlines; elsewhere the street block is split
-                          into plots of the official size.
+  * emap_layout.json      the whole FDA City plan read from emap.pk by tools/emap_plan.py (plot outlines,
+                          printed plot numbers, street space), registered to the OpenStreetMap streets.
+                          Where an outline is clear the plot is the plan's own; elsewhere the street block
+                          is split into plots of the official size.
   * buildings_fda.geojson building footprints detected on satellite imagery (Google Open Buildings,
                           Microsoft ML Buildings, via Overture Maps): which plots are built today.
   * the overall plan image is downloaded on first run into tools/source/cache/ (git-ignored);
@@ -251,125 +251,6 @@ class Plan:
         return {"n": int(len(c)), "bg": float(cnt[0]), "pink": float(cnt[1]), "green": float(cnt[2]), "blue": float(cnt[3]), "other": float(cnt[4])}
 
 
-def load_cells():
-    """Plot cells read from the official block maps (tools/trace_plots.py), in local metres."""
-    path = os.path.join(SRC, "sheet_layout.json")
-    if not os.path.exists(path):
-        print("no sheet_layout.json: run tools/trace_plots.py to read the plots off the official block maps")
-        return []
-    out = []
-    for name, sh in json.load(open(path, encoding="utf-8"))["sheets"].items():
-        for bi, b in enumerate(sh["blocks"]):
-            if len(b["cells"]) < 4:
-                continue                      # stray shapes (lettering, logos) never form a street block
-            for c in b["cells"]:
-                pg = Polygon([xy(*q) for q in c["ring"]])
-                if not pg.is_valid:
-                    pg = largest(pg.buffer(0))
-                if pg is None or pg.area < 60 or pg.area > 1700:
-                    continue
-                if c.get("rect", 1) < 0.8 and pg.area < 200:
-                    continue                  # small odd shapes are pieces of lettering, not plots
-                out.append({"poly": pg, "sheet": name, "group": (name, bi), "colour": c.get("colour"), "rect": c.get("rect", 1)})
-    return out
-
-
-class SheetInk:
-    """What the official block maps draw where: blank paper, or lines (plots, pictures)."""
-
-    def __init__(self):
-        self.sheets = []
-        self.streets = []
-        self.road = {}
-        self.drawn = None
-        drawn = []
-        path = os.path.join(SRC, "sheet_layout.json")
-        if not os.path.exists(path):
-            return
-        for name, sh in json.load(open(path, encoding="utf-8"))["sheets"].items():
-            drawn += [clean(Polygon([xy(*q) for q in ring])) for ring in sh.get("drawn", [])]
-            for st in sh.get("streets", []):
-                if 8 <= st["width_m"] <= 22 and len(st["line"]) >= 2:
-                    ln = LineString([xy(*q) for q in st["line"]])
-                    if ln.length >= 8:
-                        self.streets.append((ln, st["width_m"], name))
-            ink = sh.get("ink")
-            f = os.path.join(SRC, ink["file"]) if ink else None
-            if not f or not os.path.exists(f):
-                continue
-            A = np.array(sh["affine"])
-            inv = np.linalg.inv(np.vstack([A, [0, 0, 1]]))[:2]
-            self.sheets.append((name, inv, np.asarray(Image.open(f)).astype(np.float32) / 255, ink["block"], sh["size"]))
-            rf = os.path.join(SRC, sh["road"]) if sh.get("road") else None
-            if rf and os.path.exists(rf):
-                self.road[name] = (inv, np.asarray(Image.open(rf).convert("L")) > 127)
-        self.tree = STRtree([ln for ln, _, _ in self.streets]) if self.streets else None
-        if drawn:
-            self.drawn = clean(unary_union(drawn).buffer(3.0))      # everything the block maps draw
-
-    def sample(self, poly, step=5.0):
-        """(share of the polygon shown on some block map, share of that which carries drawing)."""
-        minx, miny, maxx, maxy = poly.bounds
-        xs, ys = np.meshgrid(np.arange(minx + step / 2, maxx, step), np.arange(miny + step / 2, maxy, step))
-        xs, ys = xs.ravel(), ys.ravel()
-        if len(xs):
-            ins = shapely.contains_xy(poly, xs, ys)
-            xs, ys = xs[ins], ys[ins]
-        if len(xs) < 3:
-            c = poly.representative_point()
-            xs, ys = np.array([c.x]), np.array([c.y])
-        seen = np.zeros(len(xs), bool)
-        ink = np.zeros(len(xs), np.float32)
-        for name, inv, img, blk, (W, H) in self.sheets:
-            px = inv[0, 0] * xs + inv[0, 1] * ys + inv[0, 2]
-            py = inv[1, 0] * xs + inv[1, 1] * ys + inv[1, 2]
-            ok = (px >= 12) & (px < W - 12) & (py >= 12) & (py < H - 12)
-            if not ok.any():
-                continue
-            i = np.clip((py[ok] / blk).astype(int), 0, img.shape[0] - 1)
-            j = np.clip((px[ok] / blk).astype(int), 0, img.shape[1] - 1)
-            # look a little around the point: registration is good to a few metres
-            v = img[i, j]
-            for di, dj in ((0, 1), (1, 0), (0, -1), (-1, 0)):
-                v = np.maximum(v, img[np.clip(i + di, 0, img.shape[0] - 1), np.clip(j + dj, 0, img.shape[1] - 1)])
-            seen[ok] = True
-            ink[ok] = np.maximum(ink[ok], v)
-        return float(seen.mean()), (float((ink[seen] > 0.06).mean()) if seen.any() else 0.0)
-
-    def streets_in(self, region):
-        """Street centre lines the block maps show inside a region."""
-        if self.tree is None:
-            return []
-        out = []
-        for i in self.tree.query(region):
-            ln, w, _ = self.streets[i]
-            for part in lines_of(ln.intersection(region)):
-                if part.length >= 18:
-                    out.append((part, w))
-        return out
-
-    def road_share(self, poly, sheet, step=2.0):
-        """Share of a polygon that the given block map shows as street space (None if the sheet does not cover it)."""
-        if sheet not in self.road:
-            return None
-        inv, img = self.road[sheet]
-        minx, miny, maxx, maxy = poly.bounds
-        xs, ys = np.meshgrid(np.arange(minx + step / 2, maxx, step), np.arange(miny + step / 2, maxy, step))
-        xs, ys = xs.ravel(), ys.ravel()
-        if len(xs):
-            ins = shapely.contains_xy(poly, xs, ys)
-            xs, ys = xs[ins], ys[ins]
-        if len(xs) < 3:
-            c = poly.representative_point()
-            xs, ys = np.array([c.x]), np.array([c.y])
-        px = np.round(inv[0, 0] * xs + inv[0, 1] * ys + inv[0, 2]).astype(int)
-        py = np.round(inv[1, 0] * xs + inv[1, 1] * ys + inv[1, 2]).astype(int)
-        ok = (px >= 0) & (px < img.shape[1]) & (py >= 0) & (py < img.shape[0])
-        if ok.sum() < 3:
-            return None
-        return float(img[py[ok], px[ok]].mean())
-
-
 EMAP = os.path.join(SRC, "emap_layout.json")
 PLOT_COLOURS = ("purple", "green", "yellow", "red", "pink")
 
@@ -377,17 +258,12 @@ PLOT_COLOURS = ("purple", "green", "yellow", "red", "pink")
 class EmapPlan:
     """The whole FDA City plan read from emap.pk by tools/emap_plan.py, registered to the real streets.
 
-    Same questions as SheetInk (what the plan draws where, where its street space is), answered from the plan's
+    What the plan draws where and where its street space is, answered from the plan's
     road and plot-colour masks; positions go through the registration field (real position -> plan pixel)."""
-
-    coarse = set()                      # every part of this plan is sharp enough to tell streets from plots
 
     def __init__(self):
         L = json.load(open(EMAP, encoding="utf-8"))
         self.L = L
-        self.sheets = [True]
-        self.streets = []
-        self.tree = None
         self.drawn = clean(unary_union([Polygon([xy(*q) for q in pg[0]], [[xy(*q) for q in h] for h in pg[1:]]) for pg in L["drawn"]]))
         self.road = np.asarray(Image.open(os.path.join(SRC, L["road_png"]["file"]))) > 127
         self.plotc = np.asarray(Image.open(os.path.join(SRC, L["plotcol_png"]["file"]))) > 127
@@ -464,15 +340,12 @@ class EmapPlan:
         rd = self.road[py[ok], px[ok]] if ok.any() else np.zeros(1, bool)
         return float(seen.mean()), float(1 - rd.mean())
 
-    def road_share(self, poly, sheet=None, step=2.0):
+    def road_share(self, poly, step=2.0):
         return self._share(self.road, poly, step)
 
     def plot_share(self, poly, step=2.0):
         """share of a polygon that the plan colours as plots"""
         return self._share(self.plotc, poly, step) or 0.0
-
-    def streets_in(self, region):
-        return []
 
     def cells(self):
         """plot cells of the plan, in local metres: outlines cleaned of the bites the printed numbers and the red
@@ -614,10 +487,6 @@ class Parts:
         hit = [self.g[i] for i in self.tree.query(geom, predicate="intersects")]
         return unary_union(hit) if hit else None
 
-    def length_in(self, line):
-        u = self.near(line)
-        return line.intersection(u).length if u is not None else 0.0
-
     def minus(self, geom):
         u = self.near(geom)
         return geom.difference(u) if u is not None else geom
@@ -703,6 +572,62 @@ def numbering_areas(kept, blk, cxy, tree, landmarks):
     return out
 
 
+def trace_skeleton(sk):
+    """Polylines (pixel paths) of a 1 px skeleton, split at junctions and ends."""
+    import cv2
+    sk = sk.astype(np.uint8)
+    H, W = sk.shape
+    nb = cv2.filter2D(sk, cv2.CV_16S, np.ones((3, 3), np.float32), borderType=cv2.BORDER_CONSTANT) - sk
+    node = (sk > 0) & (nb != 2)
+    nn, nlab = cv2.connectedComponents(node.astype(np.uint8), connectivity=8)
+    ys, xs = np.nonzero(node)
+    cen = np.zeros((nn, 2))
+    cnt = np.zeros(nn)
+    np.add.at(cen, nlab[ys, xs], np.stack([xs, ys], 1))
+    np.add.at(cnt, nlab[ys, xs], 1)
+    cen[1:] /= cnt[1:, None]
+    visited = np.zeros_like(sk, bool)
+    edges = []
+    N8 = [(-1, -1), (0, -1), (1, -1), (-1, 0), (1, 0), (-1, 1), (0, 1), (1, 1)]
+    for y, x in zip(ys, xs):
+        a = nlab[y, x]
+        for dx, dy in N8:
+            px, py = x + dx, y + dy
+            if not (0 <= px < W and 0 <= py < H) or not sk[py, px] or node[py, px] or visited[py, px]:
+                continue
+            path = [(x, y), (px, py)]
+            visited[py, px] = True
+            b = 0
+            while True:
+                cx, cy = path[-1]
+                nxt = None
+                for ex, ey in N8:
+                    qx, qy = cx + ex, cy + ey
+                    if not (0 <= qx < W and 0 <= qy < H) or not sk[qy, qx]:
+                        continue
+                    if node[qy, qx]:
+                        if nlab[qy, qx] != a or len(path) > 3:
+                            nxt = (qx, qy, True)
+                            break
+                        continue
+                    if not visited[qy, qx]:
+                        nxt = (qx, qy, False)
+                if nxt is None:
+                    break
+                if nxt[2]:
+                    b = nlab[nxt[1], nxt[0]]
+                    path.append((nxt[0], nxt[1]))
+                    break
+                visited[nxt[1], nxt[0]] = True
+                path.append((nxt[0], nxt[1]))
+            pts = np.array(path, float)
+            pts[0] = cen[a]
+            if b:
+                pts[-1] = cen[b]
+            edges.append({"a": int(a), "b": int(b), "pts": pts, "free": int(cnt[a] == 1 and nb[y, x] <= 1) + int(b == 0 or (cnt[b] == 1 and nb[int(path[-1][1]), int(path[-1][0])] <= 1))})
+    return edges
+
+
 def plan_street_lines(emap, outline, row, blocked, res=1.0, shrink=0, corridor=None):
     """Centre lines of the streets the plan draws where no road is mapped yet (undeveloped parts of the society).
 
@@ -711,9 +636,6 @@ def plan_street_lines(emap, outline, row, blocked, res=1.0, shrink=0, corridor=N
     The skeleton also runs through the mapped roads (so the new streets meet them); those parts are cut away."""
     import cv2
     from skimage.morphology import skeletonize
-    import sys
-    sys.path.insert(0, HERE)
-    from trace_plots import trace_skeleton
     minx, miny, maxx, maxy = outline.bounds
     x0, y1 = minx - 10, maxy + 10
     W, H = int((maxx - minx + 20) / res), int((maxy - miny + 20) / res)
@@ -820,128 +742,6 @@ def dejog(ln, max_lat=8.0, max_mid=20.0, min_leg=8.0, par=10.0):
             if changed:
                 break
     return LineString(pts)
-
-
-def corridor_lines(left, row, carriage, sheet_ink, block_of, res=1.0):
-    """Centre lines of the street corridors between the placed plots.
-
-    left: land that is neither plot, site nor mapped street. row / carriage: the mapped streets (so that a new street
-    runs on to meet them). The land is rasterised at 1 m, thinned to its skeleton, and the skeleton is kept where the
-    corridor is 6 to 26 m wide (wider land is plot land, not a street). Short dead-end spurs are dropped. A short link between two streets that nothing
-    continues is a gap in a row of plots, not a street, unless the block map shows street space there.
-    """
-    try:
-        import cv2
-        from skimage.morphology import skeletonize
-        import sys
-        sys.path.insert(0, HERE)
-        from trace_plots import trace_skeleton
-    except ImportError as e:
-        print("streets between plots not drawn (pip install opencv-python-headless scikit-image scipy):", e)
-        return []
-    minx, miny, maxx, maxy = left.bounds
-    x0, y1 = minx - 20, maxy + 20
-    W, H = int((maxx - minx + 40) / res), int((maxy - miny + 40) / res)
-
-    def ras(geom):
-        img = np.zeros((H, W), np.uint8)
-        for q in sorted(polys(geom), key=lambda q: -q.area):          # big first: a polygon inside a hole is drawn after it
-            cv2.fillPoly(img, [np.round((np.array(q.exterior.coords) - (x0, y1)) * (1 / res, -1 / res)).astype(np.int32)], 1)
-            for r in q.interiors:
-                cv2.fillPoly(img, [np.round((np.array(r.coords) - (x0, y1)) * (1 / res, -1 / res)).astype(np.int32)], 0)
-        return img
-
-    L, Rw, C = ras(left), ras(row), ras(carriage)
-    M = L | Rw
-    dt = cv2.distanceTransform(M, cv2.DIST_L2, 5) * res
-    sk = skeletonize(M > 0) & (dt >= 3.0) & (dt <= 13.0) & (C == 0)
-    Cd = cv2.dilate(C, np.ones((7, 7), np.uint8))
-    edges = []
-    for e in trace_skeleton(sk):
-        pts = e["pts"]
-        if len(pts) < 3:
-            continue
-        ix = np.clip(np.round(pts).astype(int), 0, [W - 1, H - 1])
-        if L[ix[:, 1], ix[:, 0]].mean() < 0.6:
-            continue                                        # runs along a mapped street, not through leftover land
-        e["len"] = float(np.hypot(*np.diff(pts, axis=0).T).sum()) * res
-        e["width"] = 2 * float(np.median(dt[ix[:, 1], ix[:, 0]]))
-        e["road"] = [bool(Cd[ix[0, 1], ix[0, 0]]), bool(Cd[ix[-1, 1], ix[-1, 0]])]
-        # the block map must show street space here: a strip it fills with plots (too fine to read) is not a street
-        band = LineString([(x0 + px * res, y1 - py * res) for px, py in pts]).buffer(max(2.0, e["width"] / 2 - 1.0), cap_style=2)
-        sheet = block_of(band.representative_point())
-        e["share"] = sheet_ink.road_share(band, sheet) if sheet not in getattr(sheet_ink, "coarse", {"F"}) else None     # sheet F is too coarse to tell
-        if e["share"] is not None and e["share"] < 0.4:
-            continue
-        edges.append(e)
-    dirs = {}
-    for i, e in enumerate(edges):
-        pts = e["pts"]
-        for node, a, b in ((e["a"], pts[0], pts[min(10, len(pts) - 1)]), (e["b"], pts[-1], pts[max(0, len(pts) - 11)])):
-            if node:
-                v = b - a
-                dirs.setdefault(node, []).append((i, v / (np.hypot(*v) or 1)))
-    keep = set(range(len(edges)))
-
-    def degrees():
-        d = Counter()
-        for i in keep:
-            for node in (edges[i]["a"], edges[i]["b"]):
-                if node:
-                    d[node] += 1
-        return d
-
-    def free_ends(e, d):
-        return sum(1 for node, road in ((e["a"], e["road"][0]), (e["b"], e["road"][1])) if not road and (not node or d[node] <= 1))
-
-    # a short link between two streets that nothing continues is a plot-deep gap in a row, unless the map shows a street
-    d = degrees()
-    for i in sorted(keep):
-        e = edges[i]
-        through = any(node and any(j != i and j in keep and float(v @ w) < -0.85 for j, w in dirs[node] for k, v in dirs[node] if k == i)
-                      for node in (e["a"], e["b"]))
-        if not free_ends(e, d) and not through and not any(e["road"]) and e["len"] <= 34:
-            share = e["share"]
-            if (share is not None and share < 0.6) or (share is None and e["width"] < 9.5):
-                keep.discard(i)                             # (without the map to tell: a corridor under 9.5 m is a plot)
-    key = lambda c: (round(c[0], 1), round(c[1], 1))
-    lines, at_road = [], set()
-    for i in sorted(keep):
-        ln = LineString([(x0 + px * res, y1 - py * res) for px, py in edges[i]["pts"]])
-        lines.append(ln)
-        for c, road in ((ln.coords[0], edges[i]["road"][0]), (ln.coords[-1], edges[i]["road"][1])):
-            if road:
-                at_road.add(key(c))
-    # dead ends shorter than 28 m go (spurs into corners), repeatedly; a street is measured from junction to junction
-    for _ in range(6):
-        if not lines:
-            return []
-        lines = lines_of(linemerge(MultiLineString(lines)) if len(lines) > 1 else lines[0])
-        ends = Counter(key(c) for ln in lines for c in (ln.coords[0], ln.coords[-1]))
-        free = lambda c: ends[key(c)] <= 1 and key(c) not in at_road
-        kept = [ln for ln in lines if ln.length >= 28 or not (free(ln.coords[0]) or free(ln.coords[-1]))]
-        if len(kept) == len(lines):
-            break
-        lines = kept
-    # a street should lead to the mapped road network
-    parent = {}
-
-    def find(x):
-        while parent.setdefault(x, x) != x:
-            parent[x] = parent[parent[x]]
-            x = parent[x]
-        return x
-
-    for i, ln in enumerate(lines):
-        for c in (ln.coords[0], ln.coords[-1]):
-            parent[find(("l", i))] = find(key(c))
-    linked = {find(key(c)) for ln in lines for c in (ln.coords[0], ln.coords[-1]) if key(c) in at_road}
-    total = Counter()
-    for i, ln in enumerate(lines):
-        total[find(("l", i))] += ln.length
-    # (a network of 150 m or more stays even if its link to a mapped road was not found; lone stubs go)
-    lines = [ln for i, ln in enumerate(lines) if find(("l", i)) in linked or total[find(("l", i))] >= 150]
-    return [ln for ln in (q.simplify(3.0) for q in lines) if ln.length >= 9]     # straight between junctions
 
 
 def road_offsets():
@@ -1101,7 +901,6 @@ def inscribed_rect(poly, angle_deg, res=0.2, min_side=2.5):
     (centre lon/lat, angle of the long side, length >= width), or None when nothing min_side wide fits.
     The 3D house is drawn in this rectangle, so it stays inside its piece of plot."""
     import cv2
-    a = math.radians(angle_deg)
     c = poly.centroid
     q = affinity.rotate(poly, -angle_deg, origin=c)
     minx, miny, maxx, maxy = q.bounds
@@ -1250,7 +1049,6 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--out", default=OUT)
     ap.add_argument("--preview", default=None)
-    ap.add_argument("--sheets", action="store_true", help="use the fdacity.pk block maps instead of the emap.pk plan")
     args = ap.parse_args()
     out = args.out
     os.makedirs(out, exist_ok=True)
@@ -1261,15 +1059,14 @@ def main():
     env = Polygon([plan.to_m(*p) for p in feats["envelope"]]).buffer(0)
     old_env = env
     bl = feats["blocks"]
-    emap = EmapPlan() if (os.path.exists(EMAP) and not args.sheets) else None
+    emap = EmapPlan()
     NE_OLD = ("multipurpose", "university", "stadium", "cinema")      # the newer plan lays out Block X here
     block_x = None
-    if emap is not None:
-        print("plan: emap.pk redraw of the FDA City plan (tools/emap_plan.py), registered to the streets")
-        env = clean(unary_union([env, emap.drawn]))
-        north = xy(73.08, 31.533)[1]
-        new_land = [q for q in polys(clean(emap.drawn.difference(old_env.buffer(5)))) if q.representative_point().y > north and q.area > 2000]
-        block_x = clean(unary_union(new_land + [plan.geom(z).buffer(2) for z in feats["zones"] if z["kind"] in NE_OLD]))
+    print("plan: emap.pk redraw of the FDA City plan (tools/emap_plan.py), registered to the streets")
+    env = clean(unary_union([env, emap.drawn]))
+    north = xy(73.08, 31.533)[1]
+    new_land = [q for q in polys(clean(emap.drawn.difference(old_env.buffer(5)))) if q.representative_point().y > north and q.area > 2000]
+    block_x = clean(unary_union(new_land + [plan.geom(z).buffer(2) for z in feats["zones"] if z["kind"] in NE_OLD]))
 
     # ---- block rule (overall plan pixels) ---------------------------------------------
     def curve_y(x):
@@ -1297,12 +1094,6 @@ def main():
         if block_x is not None and block_x.contains(pt):
             return "X"
         return block_px(*plan.to_px(pt.x, pt.y))
-
-    def beyond_f_strip(pt):
-        if emap is not None:
-            return False                     # the newer plan lays plots out along the whole strip
-        x, y = plan.to_px(pt.x, pt.y)
-        return x < bl["f_column"][0] and y > bl.get("f_strip_max_y", 9999)
 
     # ---- roads ------------------------------------------------------------------------
     osm = json.load(open(os.path.join(SRC, "osm_fda_area.json"), encoding="utf-8"))["elements"]
@@ -1340,16 +1131,15 @@ def main():
         else:
             cls = "residential"
         roads.append({"id": e["id"], "name": t.get("name"), "oneway": t.get("oneway") == "yes", "line": line, "cls": cls})
-    if emap is not None:            # streets onto the plan's street space (registered to 0.65 m): one street, not two side by side
-        n_al, moved = 0, []
-        for d in roads:
-            if d["cls"] in ("residential", "collector") and d.get("id") and str(d["id"]) not in offs and d["line"].intersects(env):
-                pr = align_to_plan(d["line"], emap)
-                if pr:
-                    d["line"] = LineString(shift_line(list(d["line"].coords), pr))
-                    n_al += 1
-                    moved.append(float(np.median([q[1] for q in pr])))
-        print(f"streets aligned to the plan's street space: {n_al} (median shift {np.median(np.abs(moved)) if moved else 0:.1f} m)")
+    n_al, moved = 0, []
+    for d in roads:
+        if d["cls"] in ("residential", "collector") and d.get("id") and str(d["id"]) not in offs and d["line"].intersects(env):
+            pr = align_to_plan(d["line"], emap)
+            if pr:
+                d["line"] = LineString(shift_line(list(d["line"].coords), pr))
+                n_al += 1
+                moved.append(float(np.median([q[1] for q in pr])))
+    print(f"streets aligned to the plan's street space: {n_al} (median shift {np.median(np.abs(moved)) if moved else 0:.1f} m)")
     main_lines = [d["line"] for d in roads if d["cls"] == "main"]
     main_u = unary_union(main_lines)
     named = [(r["class"], plan.line(r), r) for r in feats.get("road_lines", []) if r["class"] != "main"]
@@ -1528,7 +1318,7 @@ def main():
     dividers = None
     if mains_:
         hm, hs = WIDTH["main"] / 2, WIDTH["service"] / 2
-        rings_ = [(c_, ro_) for (c_, ri_, ro_) in ring_geo.values()]
+        rings_ = [(c_, ro_) for (c_, _, ro_) in ring_geo.values()]
         divs = []
         for d in roads:
             if d["cls"] != "service":
@@ -1660,7 +1450,7 @@ def main():
                     sb = du[0] * (b_.y - ip.y) - du[1] * (b_.x - ip.x)
                     if sa * sb < 0:
                         cuts.append(l.buffer(wl / 2 + 1.5, cap_style=2).intersection(ip.buffer(25)))
-        rings_c = [c_.buffer(ro_ + 2.0, 64) for (c_, ri_, ro_) in ring_geo.values()]
+        rings_c = [c_.buffer(ro_ + 2.0, 64) for (c_, _, ro_) in ring_geo.values()]
         body = unary_union([pg_ for _, pg_, _ in med_runs])
         cut_u = unary_union(cuts + rings_c) if (cuts or rings_c) else None
         cmed = clean(body.difference(cut_u) if cut_u is not None else body)
@@ -1689,38 +1479,34 @@ def main():
     services = [d["line"] for d in roads if d["cls"] == "service"]
     duals = [d["line"] for d in roads if d["cls"] == "road110"]
 
-    zones = [dict(z, poly=plan.geom(z)) for z in feats["zones"] if not (emap is not None and z["kind"] in NE_OLD)]
-    if emap is not None:
-        zones += emap_zones(emap, block_x, old_env)
-        # dispensaries where the newer plan has them; they replace the older block maps' dispensary of that block
-        named = [(plan.geom(f).centroid, f["block"]) for f in feats["facilities"] + feats["parks"]
-                 if f.get("block") and f["block"] != "X" and f.get("kind") != "dispensary"]
-        others = unary_union([z["poly"] for z in zones] + [plan.geom(f) for f in feats["facilities"] if f.get("kind") != "dispensary"])
-        dis = [d for d in emap_dispensaries(emap, others, named) if d["block"] and d["block"] != "X"]
-        for blk_, ring in DIS_MEASURED.items():
-            if not any(d["block"] == blk_ for d in dis):
-                pg_ = Polygon([xy(*q) for q in ring])
-                dis.append({"kind": "dispensary", "name": f"Dispensary ({blk_})", "block": blk_, "poly": pg_, "kanal": round(pg_.area / 505.857, 2),
-                            "source": "Newer FDA City plan (emap.pk): the site printed DIS, measured on the plan"})
-        if dis:
-            got = {d["block"] for d in dis}
-            feats["facilities"] = [f for f in feats["facilities"] if not (f.get("kind") == "dispensary" and f.get("block") in got)]
-            zones = dis + zones          # first, so an older outline drawn over the DIS site (Commercial Centre C) takes the rest
-            print("dispensaries from the newer plan:", [(d["name"], d["kanal"]) for d in dis])
+    zones = [dict(z, poly=plan.geom(z)) for z in feats["zones"] if z["kind"] not in NE_OLD]
+    zones += emap_zones(emap, block_x, old_env)
+    # dispensaries where the newer plan has them; they replace the older block maps' dispensary of that block
+    named = [(plan.geom(f).centroid, f["block"]) for f in feats["facilities"] + feats["parks"]
+             if f.get("block") and f["block"] != "X" and f.get("kind") != "dispensary"]
+    others = unary_union([z["poly"] for z in zones] + [plan.geom(f) for f in feats["facilities"] if f.get("kind") != "dispensary"])
+    dis = [d for d in emap_dispensaries(emap, others, named) if d["block"] and d["block"] != "X"]
+    for blk_, ring in DIS_MEASURED.items():
+        if not any(d["block"] == blk_ for d in dis):
+            pg_ = Polygon([xy(*q) for q in ring])
+            dis.append({"kind": "dispensary", "name": f"Dispensary ({blk_})", "block": blk_, "poly": pg_, "kanal": round(pg_.area / 505.857, 2),
+                        "source": "Newer FDA City plan (emap.pk): the site printed DIS, measured on the plan"})
+    if dis:
+        got = {d["block"] for d in dis}
+        feats["facilities"] = [f for f in feats["facilities"] if not (f.get("kind") == "dispensary" and f.get("block") in got)]
+        zones = dis + zones          # first, so an older outline drawn over the DIS site (Commercial Centre C) takes the rest
+        print("dispensaries from the newer plan:", [(d["name"], d["kanal"]) for d in dis])
     inside_zones = unary_union([z["poly"] for z in zones if not z.get("outside")])
 
-    cells = emap.cells() if emap is not None else load_cells()
-    sheet_ink = emap if emap is not None else SheetInk()
+    cells = emap.cells()
     cell_pts = STRtree([c["poly"].representative_point() for c in cells]) if cells else None
-    blank = 0
     P = []
-    soc_fp = clean(unary_union([emap.drawn.buffer(3.0), inside_zones.buffer(2.0)])) if emap is not None else None
+    soc_fp = clean(unary_union([emap.drawn.buffer(3.0), inside_zones.buffer(2.0)]))
     for f in faces:
         land = f.difference(surf).difference(nala_zone)
         if cmed is not None:
             land = land.difference(cmed.buffer(0.05))      # the centre median of a dual road is laid out on its own
-        if soc_fp is not None:
-            land = land.intersection(soc_fp)              # society land is what the plan draws
+        land = land.intersection(soc_fp)                  # society land is what the plan draws
         for q in polys(land):
             if q.area < 40:
                 continue
@@ -1741,7 +1527,7 @@ def main():
             subs = [q]
             if kind is None:
                 subs = []
-                for r in polys(q.difference(reserve) if emap is None else q):          # official corridor beyond the paved road (the full plan places its plots itself)
+                for r in polys(q):
                     if r.area < 40:
                         continue
                     ins = [s for s in polys(r.buffer(-FOOTPATH)) if s.area >= 25]
@@ -1761,20 +1547,13 @@ def main():
                 size = None
                 if k2 is None:
                     smp = plan.sample(r)
-                    plotted = smp["pink"] + smp["green"] + smp["blue"] + smp["other"]
                     in_zone = (not inside_zones.is_empty) and r.intersection(inside_zones).area > 0.3 * r.area
                     n_cells = len(cell_pts.query(r, predicate="contains")) if cell_pts is not None else 0
-                    seen, inked = sheet_ink.sample(r)
-                    if n_cells >= 4 and n_cells * 120 > 0.12 * r.area and not beyond_f_strip(cen):
-                        pass                                   # the block map fills this land with plots
-                    elif emap is not None:
-                        if not in_zone and (seen < 0.5 or seen * inked < 0.15):
-                            k2 = "outside"                     # off the plan, or street space only
-                    elif (not in_zone and (plotted < 0.42 or smp["bg"] > 0.55)) or beyond_f_strip(cen):
-                        k2 = "outside"
-                    elif emap is None and not in_zone and sheet_ink.sheets and seen * inked < 0.15:
-                        k2 = "outside"                         # blank on, or beyond, every block map
-                        blank += 1
+                    seen, inked = emap.sample(r)
+                    if n_cells >= 4 and n_cells * 120 > 0.12 * r.area:
+                        pass                                   # the plan fills this land with plots
+                    elif not in_zone and (seen < 0.5 or seen * inked < 0.15):
+                        k2 = "outside"                         # off the plan, or street space only
                     if k2 == "outside":
                         pass
                     elif inner is None or inner.buffer(-5.0).is_empty:
@@ -1786,12 +1565,10 @@ def main():
                 P.append({"land": r, "inner": inner if k2 in ("parcel", "greenbelt") else None, "kind": k2, "c": cen, "blk": block_m(cen),
                           "area": r.area, "size": size, "free": inner if k2 == "parcel" else None,
                           "angle": obb(inner)["angle"] if (k2 == "parcel" and inner is not None) else 0})
-    print("land:", dict(Counter(p["kind"] for p in P)), f"| {blank} pieces left out because no block map draws anything there")
+    print("land:", dict(Counter(p["kind"] for p in P)))
     parcels = [p for p in P if p["kind"] == "parcel"]
 
     # ---- plot cells from the official block maps ------------------------------------------------
-    raw_sites = [z["poly"] for z in zones] + [plan.geom(f) for f in feats["facilities"]] + [plan.geom(pk) for pk in feats["parks"]]
-    raw_u = unary_union([clean(q).buffer(-1.5) for q in raw_sites])
     with_free = [p for p in parcels if p["free"] is not None]
     ptree = STRtree([p["free"] for p in with_free])
     # what a plot may never cover: carriageways, the nalla, medians, strips and roundabout islands
@@ -1807,15 +1584,12 @@ def main():
             why["outside the plan area"] += 1
             c["drop"] = "outside the plan area"
             continue
-        if emap is None and raw_u.contains(cen):
-            why["inside a facility picture"] += 1
-            continue
         best, ba = None, 0
         for i in ptree.query(c["poly"]):
             a = with_free[i]["free"].intersection(c["poly"]).area
             if a > ba:
                 best, ba = with_free[i], a
-        if (best is None or ba < 0.55 * c["poly"].area) and emap is not None:
+        if best is None or ba < 0.55 * c["poly"].area:
             # the plan puts a plot where the road as built is wider or off: trim the plot to the road edge. Along the
             # main entrance road the plan draws the 202 ft road far narrower than built (no service roads): its
             # commercial rows lose up to 60% of their depth, but they stay the plan's numbered plots
@@ -1828,7 +1602,7 @@ def main():
                     c["clip"] = g
                     ba = c["poly"].area
                     why["trimmed to the road as built"] += 1
-        if (best is None or ba < 0.55 * c["poly"].area) and emap is not None:
+        if best is None or ba < 0.55 * c["poly"].area:
             # still on the road: move the plot straight off it (at most 6 m), onto free land no other plan plot uses
             hard = Parts_hard.near(c["poly"])
             if hard is not None and not hard.is_empty and soc_fp.contains(cen):
@@ -1898,8 +1672,7 @@ def main():
         return props
 
     def carve(poly, whole_frac=0.62, min_area=60, kanal=None):
-        if emap is not None:
-            whole_frac = max(whole_frac, 0.9)   # the plan draws its streets: a site never takes a whole street block's leftovers
+        whole_frac = max(whole_frac, 0.9)       # the plan draws its streets: a site never takes a whole street block's leftovers
         cand = None
         if kanal:                            # match the area printed on the official map
             target = kanal * KANAL
@@ -1962,9 +1735,9 @@ def main():
     EMAP_PARK_AT = {"Park C-3": (73.0813086, 31.532504)}
     EMAP_PARK_DROP = {"Park (Block C west)"}        # the same triangle, now named Park C-3
     for pk in feats["parks"]:
-        if emap is not None and pk["name"] in EMAP_PARK_DROP:
+        if pk["name"] in EMAP_PARK_DROP:
             continue
-        if emap is not None and pk["name"] in EMAP_PARK_AT:
+        if pk["name"] in EMAP_PARK_AT:
             pt = Point(*xy(*EMAP_PARK_AT[pk["name"]]))
             face = next((q["land"] for q in parcels if q["land"].contains(pt)), None)
             if face is not None:
@@ -2087,8 +1860,7 @@ def main():
         blocks_u = None
         if acc:
             blocks_u = clean(unary_union([clean(g).buffer(1.0, join_style=2) for g, _ in acc]).buffer(-1.0, join_style=2))
-            need = 1 if emap is not None else 4             # a lone shape on a block map is lettering; on the full plan it is a plot
-            keep = [q for q in polys(blocks_u) if sum(1 for g, _ in acc if q.contains(g.representative_point())) >= need]
+            keep = [q for q in polys(blocks_u) if sum(1 for g, _ in acc if q.contains(g.representative_point())) >= 1]
             blocks_u = unary_union(keep) if keep else None
             for g, c in acc:
                 if blocks_u is None or not blocks_u.contains(g.representative_point()):
@@ -2096,15 +1868,14 @@ def main():
             acc = [(g, c) for g, c in acc if blocks_u is not None and blocks_u.contains(g.representative_point())]
         if acc:
             for g, c in acc:
-                near_main = main_u.distance(g) < 45
-                com = c["colour"] == "Commercial" and (emap is not None or (near_main and g.area < 330))
+                com = c["colour"] == "Commercial"
                 sz = "Commercial" if com else size_by_area(g.area)
                 plot_geo.append((g, sz, Lay("official", c.get("number"), c.get("checked", False), moved=c.get("moved"))))
             # plots the print did not let us read: holes and notches of a block that have the size of a plot
             closed = clean(blocks_u.buffer(5.0, join_style=2).buffer(-5.0, join_style=2)).intersection(free)
             for h in polys(closed.difference(blocks_u.buffer(0.05))):
-                if 70 <= h.area <= 800 and h.area / h.minimum_rotated_rectangle.area > 0.8 and not h.buffer(-2.5).is_empty                         and (emap is None or emap.plot_share(h) > 0.6):
-                    plot_geo.append((clean(h.buffer(-0.05)), size_by_area(h.area), Lay("official", None, False, gap=emap is not None)))
+                if 70 <= h.area <= 800 and h.area / h.minimum_rotated_rectangle.area > 0.8 and not h.buffer(-2.5).is_empty                         and emap.plot_share(h) > 0.6:
+                    plot_geo.append((clean(h.buffer(-0.05)), size_by_area(h.area), Lay("official", None, False, gap=True)))
                     blocks_u = clean(blocks_u.union(h))
             cell_blocks.append(blocks_u)
             try:
@@ -2122,8 +1893,8 @@ def main():
             if acc and (region.area < 500 or region.buffer(-6.5).is_empty):
                 greens.append(region)                       # a strip too thin for plots
                 continue
-            if sheet_ink.drawn is not None:                 # no plots where every block map is blank
-                part = clean(region.intersection(sheet_ink.drawn).buffer(-4.0, join_style=2).buffer(4.0, join_style=2)).intersection(region)
+            if emap.drawn is not None:                      # no plots where the plan is blank
+                part = clean(region.intersection(emap.drawn).buffer(-4.0, join_style=2).buffer(4.0, join_style=2)).intersection(region)
                 blank_part = region.difference(part)
                 if blank_part.area > 0.1 * region.area:
                     unplotted.extend(q for q in polys(blank_part) if q.area > 60)
@@ -2133,16 +1904,8 @@ def main():
                     continue
             todo_regions.append(region)
         for region in todo_regions:
-            # streets the block map shows through this land split it into its street blocks
-            sl = sheet_ink.streets_in(region.buffer(-1.0)) if region.area > 1500 else []
-            if sl:
-                cut = unary_union([ln.buffer(STREET / 2, cap_style=2, join_style=2) for ln, _ in sl])
-                pieces = [q for q in polys(region.difference(cut)) if q.area >= 100 and not q.buffer(-3.0).is_empty]
-                if len(pieces) >= 2:
-                    todo += [(q, p, True) for q in pieces]
-                    continue
             todo.append((region, p, bool(acc)))
-    def split_region(region, p, own_axis, streets_ok=True):
+    def split_region(region, p, own_axis):
         """Split a piece of land into plots of the official size (with planned streets where it is deep)."""
         nonlocal planned_streets, planned_lines, plot_geo, greens
         size = p["size"] or "10 Marla"
@@ -2177,7 +1940,7 @@ def main():
             gone = unary_union([q for q in streets if stubs([q])])
             streets = keep_s
             lines = [l for l in lines if l.distance(gone) > 1.0]
-        if streets and (not streets_ok or emap is not None):
+        if streets:
             return 0                                    # too deep for plots without a new street: leave it open
         planned_streets += streets
         planned_lines += lines
@@ -2188,92 +1951,70 @@ def main():
         return len(plots)
 
     for region, p, own_axis in todo:
-        if emap is not None and emap.plot_share(region) < 0.5:
+        if emap.plot_share(region) < 0.5:
             greens.append(region)                       # the plan shows a park, a site or open land here, not plots
             continue
-        if not split_region(region, p, own_axis) and emap is not None:
+        if not split_region(region, p, own_axis):
             greens.append(region)
 
-    # real plots stand in rows of plots of their own size. A shape read from a block map with no neighbour of similar
-    # size is a stray (a piece of lettering, a symbol): dropped, and the land is filled like any other unread land
-    if plot_geo and emap is None:
-        tr = STRtree([pg for pg, _, _ in plot_geo])
-        stray = set()
-        for i, (pg, _, lay) in enumerate(plot_geo):
-            if lay != "official":
-                continue
-            like = [j for j in tr.query(pg.buffer(1.5), predicate="intersects") if j != i and 0.6 <= plot_geo[j][0].area / pg.area <= 1.67]
-            if not like:
-                stray.add(i)
-        plot_geo = [t for i, t in enumerate(plot_geo) if i not in stray]
-        print(f"stray shapes dropped: {len(stray)}")
-
-    # ---- streets the block maps show, where OpenStreetMap has none yet ------------------------------
-    # Their centre lines are read from the white street corridors of each sheet (tools/trace_plots.py). Each is drawn
-    # as a 5 m carriageway in a 40 ft reserve, so the road keeps one width and runs straight whatever the plot edges do.
+    # ---- streets the plan draws, where OpenStreetMap has none yet -------------------------------------
+    # Each is drawn as a 5 m carriageway in a 40 ft reserve, so the road keeps one width and runs straight whatever
+    # the plot edges do.
     site_u = unary_union([Polygon([xy(*c) for c in f["geometry"]["coordinates"][0]]).buffer(0.5) for f in landmarks])
     plot_parts = [pg.buffer(0.15) for pg, _, _ in plot_geo]
     plots_u = clean(unary_union(plot_parts)) if plot_parts else Polygon()
     blocked_u = clean(unary_union([plots_u, site_u, nala_zone]))
     free_u = unary_union([p["free"] for p in parcels if p["free"] is not None and not p["free"].is_empty and outline.buffer(3.5).contains(p["land"])])
-    planned_car = [clean(q.buffer(-(ROW["planned"] - WIDTH["planned"]) / 2, join_style=2)) for q in planned_streets]
     left0 = clean(free_u.difference(unary_union([plots_u] + [q.buffer(0.05) for q in planned_streets] + [q.buffer(0.05) for q in greens]
                                                 + [q.buffer(0.05) for q in unplotted])))
-    row_now = clean(unary_union([surf.intersection(outline.buffer(5)), reserve.intersection(outline.buffer(5))] + planned_streets))
-    car_now = clean(unary_union([carriage.intersection(outline.buffer(5))] + planned_car))
-    # (open land counts too: the corridors between plot groups often lie on land the maps leave white)
-    search = clean(unary_union([left0] + [q.buffer(0.1) for q in unplotted])) if unplotted else left0
     tick("streets")
-    if emap is not None:          # the plan draws every street: take them from it where no road is mapped yet
-        half_row = {"main": 21.0, "service": 5.0, "road110": 9.5, "divider_half": 8.0, "divider": 13.0, "road85": 13.0, "collector": 9.0,
-                    "arterial": 15.0, "highway": 20.0, "roundabout": 12.0, "residential": 6.5}
-        corridor = clean(unary_union([d["line"].buffer(half_row[d["cls"]], cap_style=2) for d in roads if d["cls"] in half_row]))
-        # Site outlines come from the older fdacity.pk block maps and are sometimes drawn a few metres over the newer
-        # plan's street beside them (Park A-2, a Block D park): only a site's interior stops a street; its outer 8 m may not.
-        site_core = [q for f in landmarks if f["geometry"]["type"] == "Polygon"
-                     for q in [Polygon([xy(*c) for c in f["geometry"]["coordinates"][0]]).buffer(-8.0)] if not q.is_empty]
-        lines_new = plan_street_lines(emap, outline, [surf.intersection(outline.buffer(5)), reserve.intersection(outline.buffer(5))],
-                                      [pg for pg, _, _ in plot_geo] + site_core, shrink=1, corridor=corridor)
-        # a short piece lying alongside a street (within 10 m, parallel) is a leftover of the tracing, not a street of its own
-        known = [d["line"] for d in roads if d["cls"] != "highway"]
-        ktree = STRtree(known)
+    half_row = {"main": 21.0, "service": 5.0, "road110": 9.5, "divider_half": 8.0, "divider": 13.0, "road85": 13.0, "collector": 9.0,
+                "arterial": 15.0, "highway": 20.0, "roundabout": 12.0, "residential": 6.5}
+    corridor = clean(unary_union([d["line"].buffer(half_row[d["cls"]], cap_style=2) for d in roads if d["cls"] in half_row]))
+    # Site outlines come from the older fdacity.pk block maps and are sometimes drawn a few metres over the newer
+    # plan's street beside them (Park A-2, a Block D park): only a site's interior stops a street; its outer 8 m may not.
+    site_core = [q for f in landmarks if f["geometry"]["type"] == "Polygon"
+                 for q in [Polygon([xy(*c) for c in f["geometry"]["coordinates"][0]]).buffer(-8.0)] if not q.is_empty]
+    lines_new = plan_street_lines(emap, outline, [surf.intersection(outline.buffer(5)), reserve.intersection(outline.buffer(5))],
+                                  [pg for pg, _, _ in plot_geo] + site_core, shrink=1, corridor=corridor)
+    # a short piece lying alongside a street (within 10 m, parallel) is a leftover of the tracing, not a street of its own
+    known = [d["line"] for d in roads if d["cls"] != "highway"]
+    ktree = STRtree(known)
 
-        def sliver(ln):
-            if ln.length >= 20:
-                return False
-            near = [known[j] for j in ktree.query(ln.buffer(10.0))] + [o for o in lines_new if o is not ln and o.distance(ln) < 10.0]
-            return any(o.distance(ln) < 10.0 and parallel_to(ln, o, 0.87) for o in near)
-        n_sl = sum(1 for ln in lines_new if sliver(ln))
-        lines_new = [ln for ln in lines_new if not sliver(ln)]
-        print(f"short street pieces alongside another street dropped: {n_sl}")
-        # one street broken into two pieces (a plot number or the street name printed across it): join two ends that
-        # face each other in line, under 16 m apart, across a gap no plot or site stands in
-        plots_now = clean(unary_union([pg for pg, _, _ in plot_geo] + site_core))
-        lines_new, n_join = join_street_gaps(lines_new, plots_now)
-        print(f"streets joined across a gap: {n_join}")
-        if lines_new:            # ... and the site is cut back to the street's 40 ft reserve
-            band = unary_union(lines_new).buffer(STREET / 2, cap_style=2, join_style=1)
-            n_trim = 0
-            for f in landmarks:
-                if f["geometry"]["type"] != "Polygon" or f["properties"]["kind"] == "roundabout":
-                    continue
-                rings = f["geometry"]["coordinates"]          # (keep the holes cut out of a site for plots)
-                pg = clean(Polygon([xy(*c) for c in rings[0]], [[xy(*c) for c in r] for r in rings[1:]]))
-                if pg.geom_type != "Polygon":
-                    continue
-                if pg.intersection(band).area > 10:
-                    g2 = largest(clean(pg.difference(band)))
-                    if g2 is not None and g2.area > 0.5 * pg.area:
-                        g2 = clean(g2.simplify(0.2))
-                        f["geometry"] = geom_ll(g2)
-                        f["properties"]["area_kanal"] = round(g2.area / KANAL, 1)
-                        f["properties"]["obb"] = obb(g2)
-                        n_trim += 1
-            site_u = unary_union([Polygon([xy(*c) for c in f["geometry"]["coordinates"][0]]).buffer(0.5) for f in landmarks if f["geometry"]["type"] == "Polygon"])
-            blocked_u = clean(unary_union([plots_u, site_u, nala_zone]))
-            print(f"sites cut back off a street of the plan: {n_trim}")
-    else:
-        lines_new = corridor_lines(search, row_now, car_now, sheet_ink, block_m)
+    def sliver(ln):
+        if ln.length >= 20:
+            return False
+        near = [known[j] for j in ktree.query(ln.buffer(10.0))] + [o for o in lines_new if o is not ln and o.distance(ln) < 10.0]
+        return any(o.distance(ln) < 10.0 and parallel_to(ln, o, 0.87) for o in near)
+    n_sl = sum(1 for ln in lines_new if sliver(ln))
+    lines_new = [ln for ln in lines_new if not sliver(ln)]
+    print(f"short street pieces alongside another street dropped: {n_sl}")
+    # one street broken into two pieces (a plot number or the street name printed across it): join two ends that
+    # face each other in line, under 16 m apart, across a gap no plot or site stands in
+    plots_now = clean(unary_union([pg for pg, _, _ in plot_geo] + site_core))
+    lines_new, n_join = join_street_gaps(lines_new, plots_now)
+    print(f"streets joined across a gap: {n_join}")
+    if lines_new:            # ... and the site is cut back to the street's 40 ft reserve
+        band = unary_union(lines_new).buffer(STREET / 2, cap_style=2, join_style=1)
+        n_trim = 0
+        for f in landmarks:
+            if f["geometry"]["type"] != "Polygon" or f["properties"]["kind"] == "roundabout":
+                continue
+            rings = f["geometry"]["coordinates"]          # (keep the holes cut out of a site for plots)
+            pg = clean(Polygon([xy(*c) for c in rings[0]], [[xy(*c) for c in r] for r in rings[1:]]))
+            if pg.geom_type != "Polygon":
+                continue
+            if pg.intersection(band).area > 10:
+                g2 = largest(clean(pg.difference(band)))
+                if g2 is not None and g2.area > 0.5 * pg.area:
+                    g2 = clean(g2.simplify(0.2))
+                    f["geometry"] = geom_ll(g2)
+                    f["properties"]["area_kanal"] = round(g2.area / KANAL, 1)
+                    f["properties"]["obb"] = obb(g2)
+                    n_trim += 1
+        site_u = unary_union([Polygon([xy(*c) for c in f["geometry"]["coordinates"][0]]).buffer(0.5) for f in landmarks if f["geometry"]["type"] == "Polygon"])
+        blocked_u = clean(unary_union([plots_u, site_u, nala_zone]))
+        print(f"sites cut back off a street of the plan: {n_trim}")
     tick(f"street lines: {len(lines_new)}")
     new_reserve = new_carriage = None
     half = WIDTH["residential"] / 2
@@ -2296,7 +2037,6 @@ def main():
     # split into plots, other wide leftovers become green space; everything else is street reserve (verge)
     left = clean(left0.difference(new_reserve)) if new_reserve is not None else left0
     verge_extra, n_gap, n_split = [], 0, 0
-    late_bands, late_lines = [], []
     for q in polys(left):
         if q.area < 8:
             continue
@@ -2308,37 +2048,24 @@ def main():
             f = clean(f.simplify(0.4))
             if f.geom_type != "Polygon":
                 continue
-            sheet_f = block_m(f.representative_point())
-            share = sheet_ink.road_share(f, sheet_f) if sheet_f not in getattr(sheet_ink, "coarse", {"F"}) else 0.0     # sheet F is too coarse to tell
+            share = emap.road_share(f)
             mrr = f.minimum_rotated_rectangle
             cs = list(mrr.exterior.coords)
             short = min(math.dist(cs[0], cs[1]), math.dist(cs[1], cs[2]))
-            pshare = emap.plot_share(f) if emap is not None else 1.0
+            pshare = emap.plot_share(f)
             if 70 <= f.area <= 900 and f.area / mrr.area > 0.62 and short >= 6.0 and share is not None and share < 0.45 and pshare > 0.6:
-                plot_geo.append((clean(f.buffer(-0.05)), size_by_area(f.area), Lay("official", None, False, gap=True) if emap is not None else "generated"))
+                plot_geo.append((clean(f.buffer(-0.05)), size_by_area(f.area), Lay("official", None, False, gap=True)))
                 taken.append(f.buffer(0.06))
                 n_gap += 1
             elif f.area > 900 and (share is None or share < 0.75) and pshare > 0.5:
                 # wide leftover: plots where the block map draws them but the print could not be read, else open space
-                seen, inked = sheet_ink.sample(f)
+                _, inked = emap.sample(f)
                 hit = [with_free[i] for i in ptree.query(f.representative_point())] if inked >= 0.3 else []
                 hit = [w for w in hit if w["land"].contains(f.representative_point())]
                 core = largest(f.buffer(-0.4, join_style=2)) if hit else None
                 made = 0
                 if core is not None and not core.buffer(-5.5).is_empty:
-                    pieces = [core]
-                    # the streets the block map shows through this land divide it into its street blocks
-                    sl = sheet_ink.streets_in(core.buffer(-1.0)) if core.area > 1500 else []
-                    if sl:
-                        cut = unary_union([ln.buffer(STREET / 2, cap_style=2, join_style=2) for ln, _ in sl])
-                        pc = [r for r in polys(core.difference(cut)) if r.area >= 100 and not r.buffer(-3.0).is_empty]
-                        if len(pc) >= 2:
-                            pieces = pc
-                            band = clean(core.intersection(cut))
-                            late_bands.append(band)
-                            late_lines += [part for ln, _ in sl for part in lines_of(ln.intersection(band)) if part.length >= 9]
-                    for r in pieces:
-                        made += split_region(r, hit[0], True, streets_ok=len(pieces) > 1 or r.area > 4000)
+                    made += split_region(core, hit[0], True)
                 if made:
                     n_split += 1
                 else:
@@ -2349,17 +2076,10 @@ def main():
         for r in polys(q):
             if r.area <= 4:
                 continue
-            if emap is not None and r.area > 600 and not r.buffer(-7.0).is_empty and (emap.road_share(r) or 0) < 0.3:
+            if r.area > 600 and not r.buffer(-7.0).is_empty and (emap.road_share(r) or 0) < 0.3:
                 greens.append(r)                  # the plan draws a park or open ground here, not a street
             else:
                 verge_extra.append(r)
-    if late_bands:                       # the streets that divided the unread land
-        lb = clean(unary_union(late_bands))
-        lc = clean(unary_union([ln.buffer(half, cap_style=2, join_style=1) for ln in late_lines]).intersection(lb)) if late_lines else None
-        if lc is not None and not lc.is_empty:
-            new_carriage = clean(unary_union(([new_carriage] if new_carriage is not None else []) + [lc]))
-        verge_extra += [r for r in polys(lb) if r.area > 4]
-        sheet_lines = sheet_lines + late_lines
     if verge_extra:
         new_reserve = clean(unary_union(([new_reserve] if new_reserve is not None else []) + verge_extra))
     print(f"leftover land: {n_gap} plot-sized gaps in rows filled with a plot, {n_split} wider pieces split into plots, {sum(r.area for r in verge_extra) / 1e4:.1f} ha became street reserve")
@@ -2498,7 +2218,7 @@ def main():
         fixed_n += pick is not None
         dropped_n += pick is None
     print(f"plot numbers past their block's range (misread): {fixed_n} corrected, {dropped_n} left out; block ranges {dict(sorted(top.items()))}")
-    sub_of = numbering_areas(kept, nb_blk, cxy, ktr, landmarks) if emap is not None else {}
+    sub_of = numbering_areas(kept, nb_blk, cxy, ktr, landmarks)
     plot_feats = []
     counters = Counter()
     in_block = Counter((nb_blk[i], getattr(lay, "number", None)) for i, (pg, _, lay) in enumerate(kept) if getattr(lay, "number", None))
@@ -2522,10 +2242,8 @@ def main():
                 plot_no += f" ({sub})" if sub else ""
                 if numbered[key2] > 1 or not sub:
                     plot_no += "/" + "abcdefghij"[min(9, used_no[key2] - 1)]
-        elif emap is not None:
-            plot_no = f"{blk}-u{counters[blk]}"
         else:
-            plot_no = f"{blk}-{counters[blk]}"
+            plot_no = f"{blk}-u{counters[blk]}"
         ptype = "Commercial" if sz == "Commercial" else "Residential"
         cx, cy = pg.centroid.x, pg.centroid.y
         built = bool(is_built[i])
@@ -2542,7 +2260,7 @@ def main():
             "id": pid, "plot_no": plot_no, "plot_number": number, "sub_block": sub,
             "sub_block_source": "Estimated: the numbering area around the nearest park of that name" if sub else None,
             "number_source": ("Printed on the plan" + ("" if getattr(lay, "checked", False) else " (read by OCR, not confirmed by a neighbour)")) if number
-            else ("Not readable on the plan" if emap is not None else "Running number"),
+            else "Not readable on the plan",
             "block": "Block " + blk,
             "size": sz, "type": ptype, "status": status, "dev_class": dev_class,
             "built": built, "storeys": storeys, "height": round(height, 1), "height_source": "assumed",
@@ -2550,8 +2268,8 @@ def main():
             "source": "Sample value (no society record yet)", "confidence": "Low", "lat": lat, "lon": lon,
             "area_m2": round(pg.area), "marla": round(pg.area / 25.29, 1),
             "layout": ("FDA City plan (emap.pk), registered to the streets" + (f"; moved {lay.moved} m off the road as built" if getattr(lay, "moved", None) else "")
-                       if emap is not None and not getattr(lay, "gap", False) else
-                       "Gap in a row of the plan (outline not readable)" if emap is not None else "Official block map") if lay == "official" else "Generated in the street block",
+                       if not getattr(lay, "gap", False) else
+                       "Gap in a row of the plan (outline not readable)") if lay == "official" else "Generated in the street block",
             "accuracy": "georeferenced" if lay == "official" else "approximate"}))
     for g, pr in bfeats:
         if pr["plot_index"] is not None:
@@ -2710,19 +2428,18 @@ def main():
             greens.append(p["land"])
     # open land the newer plan colours as a graveyard (brown; "EXISTING GRAVE YARD" by Block F) is a graveyard,
     # not a park
-    if emap is not None:
-        keep_g, n_gy = [], 0
-        for q in greens:
-            sh = emap.colour_share(q, GRAVE_COLOURS) if q.area >= 800 else None
-            g_ = largest(clean(q.buffer(-0.3, join_style=2))) if sh is not None and sh >= 0.45 else None
-            if g_ is not None:
-                blk_ = block_m(g_.representative_point())
-                add_lm(g_, "graveyard", f"Graveyard (Block {blk_})", blk_, {"source": "Newer FDA City plan (emap.pk): EXISTING GRAVE YARD"})
-                n_gy += 1
-            else:
-                keep_g.append(q)
-        greens = keep_g
-        print(f"graveyards the newer plan draws on land left open: {n_gy}")
+    keep_g, n_gy = [], 0
+    for q in greens:
+        sh = emap.colour_share(q, GRAVE_COLOURS) if q.area >= 800 else None
+        g_ = largest(clean(q.buffer(-0.3, join_style=2))) if sh is not None and sh >= 0.45 else None
+        if g_ is not None:
+            blk_ = block_m(g_.representative_point())
+            add_lm(g_, "graveyard", f"Graveyard (Block {blk_})", blk_, {"source": "Newer FDA City plan (emap.pk): EXISTING GRAVE YARD"})
+            n_gy += 1
+        else:
+            keep_g.append(q)
+    greens = keep_g
+    print(f"graveyards the newer plan draws on land left open: {n_gy}")
     for q in greens:
         for r in polys(clean(q.simplify(0.15))):
             if r.area > 20:
@@ -2803,7 +2520,7 @@ def main():
     write(out, "context", [feature(Point(*plan.to_m(*c["px"])), {"name": c["name"], "kind": "context"}) for c in feats["context_labels"]])
     note_emap = ("layout = 'FDA City plan (emap.pk), registered to the streets': outline read from the FDA City plan published on emap.pk (zoom 19, about 0.25 m), "
                  "fitted piece by piece to the OpenStreetMap streets (tools/emap_plan.py). plot_number is the number printed in the plot on that plan "
-                 "(read by OCR, checked against the neighbouring plots); plot_no adds the block, and a letter where the plan repeats a number within a block. ") if emap is not None else ""
+                 "(read by OCR, checked against the neighbouring plots); plot_no adds the block, and a letter where the plan repeats a number within a block. ")
     write(out, "plots", plot_feats, {"data_note": note_emap + "layout = 'Official block map': outline read from the official FDA City block map and registered to the real streets. "
                                                   "layout = 'Generated in the street block': the print does not resolve single plots there, the street block is split into plots of the official size. "
                                                   "built and dev_class come from building footprints detected on satellite imagery; plot numbers, status and storeys are sample values."})

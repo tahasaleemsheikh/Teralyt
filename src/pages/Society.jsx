@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import AppShell from '../components/AppShell.jsx';
 import { Badge, Spinner, ErrorBox, useAsync, useTitle, Pager, fmtNum } from '../components/ui.jsx';
-import { loadPlots, loadOutlines, search, BLOCKS, SIZES, STATUSES, norm } from '../lib/data.js';
+import { loadPlots, loadOutlines, search, BLOCKS, SIZES, norm } from '../lib/data.js';
 import { useSession } from '../lib/auth.js';
 import { statusOf, statusSource, changeStatus, useStatusOverrides, useStatusLog, useRecords, addRecord, removeRecord, restoreRecord } from '../lib/records.js';
 import { ago, fmtTime } from '../lib/store.js';

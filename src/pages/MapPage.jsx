@@ -16,8 +16,6 @@ const LG = {
 const LAYERS = [['real', 'Realistic'], ['cls', 'Development'], ['stat', 'Plot status'], ['sat', 'Built / vacant'], ['size', 'Plot size']];
 const TIMES = ['day', 'evening', 'night'], TLAB = { day: 'Day', evening: 'Evening', night: 'Night' }, TICON = { day: '☀', evening: '🌇', night: '🌙' };
 const BLOCKS = ['A', 'B', 'C', 'D', 'E', 'F', 'X'];
-const QLAB = { auto: 'Auto', high: 'High', fast: 'Fast' };
-const QTIP = { auto: 'Auto: soft shading in corners (ambient occlusion) when this device is fast enough. Click for High', high: 'High: ambient occlusion on, details drawn further out. Click for Fast', fast: 'Fast: no ambient occlusion, details only close by. Click for Auto' };
 const SIZES = [['5 Marla', '#8fd16a'], ['10 Marla', '#ee8fb8'], ['20 Marla', '#7fa6e6'], ['Commercial', '#f0a040']], STS = ['Available', 'Reserved', 'Sold', 'Unknown'];
 const QUICK = [['FDA City Main Gate', 'Main gate'], ['Markazi Park', 'Central Park'], ['Jamia Mosque (B)', 'Mosque'], ['Boys High School', 'High school'], ['FDA City Hospital', 'Hospital'], ['Five Star Hotel site', 'Hotel site'], ['Barani Nala', 'Nalla'], ['Area for FDA City Homes', 'FDA City Homes'], ['Site for Grid Station (Block X)', 'Block X'], ['Fire Brigade', 'Fire brigade'], ['Metro Store', 'Metro']];
 const TOUR = [
@@ -100,10 +98,10 @@ export default function MapPage() {
   const modelEl = useRef(null), cesEl = useRef(null), stageRef = useRef(null), tipRef = useRef(null);
   const modelRef = useRef(null), earthRef = useRef(null), viewRef = useRef('model'), tourRef = useRef(null), tourNext = useRef(null);
   const ov = useStatusOverrides();
-  const [view, setView] = useState('model'), [layer, setLayer] = useState(LAYERS.some(l => l[0] === q.get('layer')) ? q.get('layer') : 'real');
+  const [view, setView] = useState('model'), [layer] = useState(LAYERS.some(l => l[0] === q.get('layer')) ? q.get('layer') : 'real');
   const [st, setSt] = useState({ state: 'loading', msg: 'Starting 3D view…' }), [ready, setReady] = useState(false);
   const [panel, setPanel] = useState(null), [, bump] = useState(0);
-  const [time, setTimeS] = useState('day'), [ground, setGround] = useState('plan'), [labels, setLabels] = useState(true), [quality, setQuality] = useState(['auto', 'high', 'fast'].includes(q.get('quality')) ? q.get('quality') : 'auto');
+  const [time, setTimeS] = useState('day'), [ground, setGround] = useState('plan');
   const [sizes, setSizes] = useState(SIZES.map(s => s[0])), [stats, setStats] = useState(STS), [count, setCount] = useState('');
   const [fs, setFs] = useState(false), [pseudo, setPseudo] = useState(false), [cap, setCap] = useState(null), [touring, setTouring] = useState(false);
   const [mq, setMq] = useState(''), [res, setRes] = useState(null);
@@ -172,11 +170,8 @@ export default function MapPage() {
     if (v === 'earth') { const e = await openEarth(); if (e) e.ready.then(() => { status('ready'); e.setLayer(layer === 'real' || layer === 'size' ? 'cls' : layer); const s = modelRef.current && modelRef.current.selected; if (s && s.plot) e.select(s.plot); }).catch(() => {}); }
     else { const m = modelRef.current; status(m.rendered() ? 'ready' : 'loading', 'Building 3D model…'); setTimeout(() => m.resize(), 30); setPanel(null); }
   }
-  const pickLayer = l => { setLayer(l); modelRef.current.setLayer(l); if (earthRef.current) earthRef.current.setLayer(l === 'real' || l === 'size' ? 'cls' : l); };
   const pickTime = t => { if (t === time || !modelRef.current) return; modelRef.current.setTime(t); setTimeS(t); };
   const toggleGround = async () => { const g = await modelRef.current.setGround(ground !== 'satellite' ? 'satellite' : 'plan'); setGround(g); };
-  const toggleLabels = () => { modelRef.current.setLabels(!labels); setLabels(!labels); };
-  const nextQuality = () => { const order = ['auto', 'high', 'fast'], n = order[(order.indexOf(quality) + 1) % 3]; setQuality(modelRef.current.setQuality(n)); };
   const applyFilter = (sz, stt) => { const n = modelRef.current.setFilter({ sizes: sz.length === 4 ? null : new Set(sz), statuses: stt.length === 4 ? null : new Set(stt) }); setCount(sz.length < 4 || stt.length < 4 ? '· ' + n.toLocaleString() + ' plots match' : ''); };
   const toggleSize = s => { const n = sizes.includes(s) ? sizes.filter(x => x !== s) : [...sizes, s]; setSizes(n); applyFilter(n, stats); };
   const toggleSt = s => { const n = stats.includes(s) ? stats.filter(x => x !== s) : [...stats, s]; setStats(n); applyFilter(sizes, n); };

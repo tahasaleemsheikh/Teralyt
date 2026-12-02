@@ -14,7 +14,7 @@
  * clamped to the ground. Thousands of plots are batched into a few primitives so the
  * map stays smooth; colours are swapped per instance when the layer changes.
  *
- * Token: public/config.js (git-ignored) or VITE_CESIUM_TOKEN in .env.local sets window.TERRALYT_CONFIG.cesiumToken. With a token the
+ * Token: VITE_CESIUM_TOKEN in .env.local (git-ignored) sets window.TERRALYT_CONFIG.cesiumToken. With a token the
  * map uses Cesium World Terrain + World Imagery; without one it falls back to
  * OpenStreetMap tiles on flat ground.
  */
@@ -138,7 +138,7 @@ export function Map3D(elementId, opts) {
     }
 
     // parks and amenities
-    labels = scene.primitives.add(new C.LabelCollection());
+    labels = scene.primitives.add(new C.LabelCollection({ scene }));   // scene is required for CLAMP_TO_GROUND labels (terrain)
     const parkInst = [];
     for (const f of parks.features) {
       const p = f.properties, col = p.kind === 'park' ? '#4f9a5c' : p.kind === 'nala' ? '#2b7fc4' : '#8a7fb0';
@@ -354,9 +354,7 @@ export function Map3D(elementId, opts) {
   }, C.ScreenSpaceEventType.MOUSE_MOVE);
 
   Object.assign(api, {
-    setLayer, select, clearSelection, reset, zoomIn: () => zoomBy(1.6), zoomOut: () => zoomBy(1 / 1.6), flyToBlock, search,
-    get: id => { const p = byId.get(+id); return p ? publicProps(p) : null },
-    hasTerrain: !!terrain, hasToken: !!token,
+    setLayer, select, reset, zoomIn: () => zoomBy(1.6), zoomOut: () => zoomBy(1 / 1.6), flyToBlock, search,
     // true once plots are built and the globe has no pending tiles (used by tests)
     rendered: () => !!((skip('plots') || (plotPrim && plotPrim.ready)) && scene.globe.tilesLoaded),
     requestRender: () => scene.requestRender()

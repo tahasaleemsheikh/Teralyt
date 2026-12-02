@@ -5,7 +5,7 @@ no bare land, landmark areas against the official kanal figures.
 usage (from the repo root): python -I tools/audit.py"""
 import json, math, sys, os
 from collections import Counter, defaultdict
-from shapely.geometry import shape, Polygon, LineString, Point
+from shapely.geometry import shape, Polygon, Point
 from shapely.ops import unary_union
 from shapely.strtree import STRtree
 from shapely import affinity
@@ -58,7 +58,6 @@ for i, g in enumerate(PG):
         if j > i and g.intersection(PG[j]).area > 2.0: pp += 1
 print(f"- plot-plot overlaps: {pp}")
 # shape quality
-areas = [g.area for g in PG]
 size_ref = {"5 Marla": 130, "10 Marla": 254, "20 Marla": 502, "Commercial": 167}
 dev = Counter()
 odd = []

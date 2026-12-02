@@ -1,4 +1,4 @@
-# Cesium ion token and other local secrets (public/config.js sets window.TERRALYT_CONFIG)
+# local secrets (keep ignored even though the token now lives in .env.local)
 public/config.js
 
 # OS / editor noise

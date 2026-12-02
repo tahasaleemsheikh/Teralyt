@@ -15,11 +15,10 @@ draws the service road running into the main carriageway (the slip roads at the 
 Writes tools/source/service_roads.geojson; make_data.py adds these lines as class 'service'. Run after make_data.py
 (it reads the road classes from data/roads.geojson), then run make_data.py again.
 
-usage: python -I tools/service_roads.py [--debug DIR]
+usage: python -I tools/service_roads.py
 """
 import argparse
 import json
-import math
 import os
 import sys
 
@@ -150,8 +149,7 @@ def median_filter(v, k):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--debug", default=None)
-    a = ap.parse_args()
+    ap.parse_args()
     roads = json.load(open(os.path.join(ROOT, "data", "roads.geojson"), encoding="utf-8"))["features"]
     main_ids = sorted({f["properties"]["osm_id"] for f in roads if f["properties"]["class"] == "main" and f["properties"].get("osm_id")})
     osm_svc = [LineString([xy(*c) for c in f["geometry"]["coordinates"]]) for f in roads if f["properties"]["class"] == "service"]

@@ -29,7 +29,6 @@ def main():
     for k, img, ng in crops:
         for t in range(4):
             a = np.ascontiguousarray(np.rot90(img, t))
-            h, w = a.shape
             if t in (1, 3) and ng >= 2:
                 continue                              # a number of several digits reads along its line, not across
             a = cv2.copyMakeBorder(a, 8, 8, 12, 12, cv2.BORDER_CONSTANT, value=255)
