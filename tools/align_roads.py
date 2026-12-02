@@ -11,10 +11,9 @@ Writes tools/source/road_offsets.json {osm_id: [[distance along the way m, shift
 tools/make_data.py applies it when it loads the OpenStreetMap ways. Run after make_data (it reads the road classes
 from data/roads.geojson), then run make_data again.
 
-usage: python -I tools/align_roads.py [--debug DIR]
+usage: python -I tools/align_roads.py
 """
 import argparse
-import io
 import json
 import math
 import os
@@ -23,14 +22,13 @@ import urllib.request
 
 import numpy as np
 from PIL import Image
-from scipy import ndimage as ndi
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 SRC = os.path.join(HERE, "source")
 CACHE = os.path.join(SRC, "cache", "gsat")
 ROOT = os.path.dirname(HERE)
 sys.path.insert(0, HERE)
-from make_data import xy, ll, WIDTH  # noqa: E402
+from make_data import xy, WIDTH  # noqa: E402
 
 Z = 19
 URL = "https://mt1.google.com/vt/lyrs=s&x={x}&y={y}&z={z}"
@@ -74,12 +72,6 @@ def asphalt(rgb):
     mx, mn = rgb.max(-1), rgb.min(-1)
     v = rgb.mean(-1)
     return ((mx - mn) < 26) & (v > 95) & (v < 185) & ((rgb[..., 0] - rgb[..., 2]) < 15)     # (dark: trees, grass; pink: brick)
-
-
-def paint(rgb):
-    """white road paint (lane lines): bright and grey"""
-    mx, mn = rgb.max(-1), rgb.min(-1)
-    return ((mx - mn) < 32) & (rgb.mean(-1) > 188)
 
 
 def shifts(line_xy, w, search=5.0, lanes=1):
@@ -136,8 +128,7 @@ def ll_arr(X, Y):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--debug", default=None)
-    a = ap.parse_args()
+    ap.parse_args()
     os.makedirs(CACHE, exist_ok=True)
     cls_of = {}
     for f in json.load(open(os.path.join(ROOT, "data", "roads.geojson"), encoding="utf-8"))["features"]:

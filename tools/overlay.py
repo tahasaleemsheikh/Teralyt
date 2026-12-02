@@ -11,7 +11,6 @@ Road centre lines are coloured by class (main red, service orange, road110 magen
 light green, plots thin black, the nalla blue. Tiles are cached in tools/source/cache/gsat and gmap.
 """
 import argparse
-import io
 import json
 import math
 import os

@@ -819,7 +819,6 @@ const isLand = isLandF, isInner = f => f.properties.layer === 'inner';
     for (let i = 0; i < p.count; i++) { const t = (p.getY(i) - y0) / (y1 - y0 || 1); c.copy(b).lerp(a, Math.pow(t, .8)); col.set([c.r, c.g, c.b], i * 3); }
     g.setAttribute('color', new THREE.BufferAttribute(col, 3)); g.deleteAttribute('uv'); return g;
   }
-  const blob = (r, x, y, z, sy = .85) => new THREE.IcosahedronGeometry(r, 1).scale(1, sy, 1).translate(x, y, z);
   const plain = (geom, hex) => { const g = colored(geom, hex); g.deleteAttribute('uv'); return g; };
   // ---- trees: leaf cards near the camera, simple crowns far away ---------------------------------------------
   // Near: crowns of crossed leaf cards textured with photographed leaves (M.foliage: compound leaves for round crowns
@@ -1416,7 +1415,7 @@ const isLand = isLandF, isInner = f => f.properties.layer === 'inner';
   tileUnder.rotation.x = -PI / 2; tileUnder.position.y = -.4; tileUnder.receiveShadow = true; tileGroup.add(tileUnder);
   const tiles = new Map(); let tileLoads = 0, tileTick = 0;
   const tileGeo = new THREE.PlaneGeometry(1, 1); tileGeo.rotateX(-PI / 2);
-  const _fr = new THREE.Frustum(), _pm = new THREE.Matrix4(), _bx = new THREE.Box3();
+  const _fr = new THREE.Frustum(), _pm = new THREE.Matrix4();
   const t2lon = (x, z) => x / 2 ** z * 360 - 180, t2lat = (y, z) => Math.atan(Math.sinh(PI * (1 - 2 * y / 2 ** z))) * 180 / PI;
   function tileRect(z, x, y) { const [e0, n1] = P(t2lon(x, z), t2lat(y, z)), [e1, n0] = P(t2lon(x + 1, z), t2lat(y + 1, z)); return [e0, n0, e1, n1]; }
   function getTile(z, x, y) {
@@ -1476,30 +1475,6 @@ const isLand = isLandF, isInner = f => f.properties.layer === 'inner';
     plotLines.material.color.set(sat ? '#fff6dc' : '#3d3024'); plotLines.material.opacity = sat ? .75 : .45;
     return Promise.resolve(api.ground);
   }
-  async function satelliteGround() {
-    // Esri World Imagery tiles stitched into one texture over the society (+ margin)
-    let minE = Infinity, maxE = -Infinity, minN = Infinity, maxN = -Infinity;
-    for (const [e, n] of boundaryPlan) { minE = Math.min(minE, e); maxE = Math.max(maxE, e); minN = Math.min(minN, n); maxN = Math.max(maxN, n); }
-    const m = 700, lon0 = LON0 + (minE - m) / KX, lon1 = LON0 + (maxE + m) / KX, lat0 = LAT0 + (minN - m) / KY, lat1 = LAT0 + (maxN + m) / KY;
-    const maxTex = Math.min(renderer.capabilities.maxTextureSize, 8192);
-    let z = 17, tx0, tx1, ty0, ty1;
-    const tile = (lon, lat, zz) => [Math.floor((lon + 180) / 360 * 2 ** zz), Math.floor((1 - Math.log(Math.tan(lat * PI / 180) + 1 / Math.cos(lat * PI / 180)) / PI) / 2 * 2 ** zz)];
-    for (; z >= 14; z--) { [tx0, ty0] = tile(lon0, lat1, z); [tx1, ty1] = tile(lon1, lat0, z); if ((tx1 - tx0 + 1) * 256 <= maxTex && (ty1 - ty0 + 1) * 256 <= maxTex) break; }
-    const nx = tx1 - tx0 + 1, ny = ty1 - ty0 + 1, c = document.createElement('canvas'); c.width = nx * 256; c.height = ny * 256;
-    const g = c.getContext('2d'); g.fillStyle = '#6b6a5a'; g.fillRect(0, 0, c.width, c.height);
-    const jobs = [];
-    for (let x = tx0; x <= tx1; x++) for (let y = ty0; y <= ty1; y++) jobs.push(new Promise(res => { const im = new Image(); im.crossOrigin = 'anonymous'; im.onload = () => { g.drawImage(im, (x - tx0) * 256, (y - ty0) * 256); res(); }; im.onerror = () => res(); im.src = `https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/${z}/${y}/${x}`; }));
-    await Promise.all(jobs);
-    const tLon = x => x / 2 ** z * 360 - 180, tLat = y => Math.atan(Math.sinh(PI * (1 - 2 * y / 2 ** z))) * 180 / PI;
-    const [e0, n1] = P(tLon(tx0), tLat(ty0)), [e1, n0] = P(tLon(tx1 + 1), tLat(ty1 + 1));
-    satTex = new THREE.CanvasTexture(c); satTex.colorSpace = THREE.SRGBColorSpace; satTex.anisotropy = 8;
-    const plane = new THREE.Mesh(new THREE.PlaneGeometry(e1 - e0, n1 - n0), new THREE.MeshStandardMaterial({ map: satTex, roughness: 1 }));
-    plane.rotation.x = -PI / 2; plane.position.set((e0 + e1) / 2, .01, -(n0 + n1) / 2); plane.receiveShadow = true;
-    const under = new THREE.Mesh(new THREE.PlaneGeometry(24000, 24000), new THREE.MeshStandardMaterial({ color: '#6f6d58', roughness: 1 })); under.rotation.x = -PI / 2; under.position.y = -.3;
-    const grp = new THREE.Group(); grp.add(plane, under); grp.visible = false; scene.add(grp);
-    return grp;
-  }
-  function setLabels(on) { api.labels = !!on; if (!api.labels) for (const o of [...lmLabels, ...blockLabels, ...plotLabelPool]) o.visible = false; lastPlotLabelUpdate = 0; }
   function setLayer(layer) { if (!COLORS[layer] || !plotGeom) { api.layer = layer; return; } api.layer = layer; recolor(); }
   function setFilter(f) {
     api.filter = Object.assign({}, api.filter, f);
@@ -1553,9 +1528,9 @@ const isLand = isLandF, isInner = f => f.properties.layer === 'inner';
     comp.addEventListener('pointermove', e => { if (!compDrag) return; const dx = e.clientX - compDrag.x; if (Math.abs(dx) > 2) { compDrag.moved = true; compDrag.x = e.clientX; turnNow(-dx * .012, 0); } });
     comp.addEventListener('pointerup', () => setTimeout(() => { compDrag = null; }, 0));
     const turnPad = document.createElement('div'); turnPad.className = 's3d-pad';
-    const BTN = [['rl', 'Turn left (←)', '<path d="M8 5H3v5"/><path d="M3.5 9.5A8.5 8.5 0 1 1 6 18"/>', -1, 0], ['rr', 'Turn right (→)', '<path d="M16 5h5v5"/><path d="M20.5 9.5A8.5 8.5 0 1 0 18 18"/>', 1, 0],
-      ['tu', 'Look more from above (↑)', '<path d="M12 19V5"/><path d="M6 11l6-6 6 6"/>', 0, -1], ['td', 'Tilt towards the horizon (↓)', '<path d="M12 5v14"/><path d="M6 13l6 6 6-6"/>', 0, 1]];
-    for (const [id, title, svg, dr, dt] of BTN) {
+    const BTN = [['Turn left (←)', '<path d="M8 5H3v5"/><path d="M3.5 9.5A8.5 8.5 0 1 1 6 18"/>', -1, 0], ['Turn right (→)', '<path d="M16 5h5v5"/><path d="M20.5 9.5A8.5 8.5 0 1 0 18 18"/>', 1, 0],
+      ['Look more from above (↑)', '<path d="M12 19V5"/><path d="M6 11l6-6 6 6"/>', 0, -1], ['Tilt towards the horizon (↓)', '<path d="M12 5v14"/><path d="M6 13l6 6 6-6"/>', 0, 1]];
+    for (const [title, svg, dr, dt] of BTN) {
       const b = document.createElement('button'); b.className = 's3d-pbtn'; b.title = title; b.setAttribute('aria-label', title);
       b.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">' + svg + '</svg>';
       let rep = null;
@@ -1606,13 +1581,6 @@ const isLand = isLandF, isInner = f => f.properties.layer === 'inner';
     if (autoState === 'measure' && now - autoT > 2500) { autoState = frameMs < 20 ? 'on' : 'off'; autoT = now; if (autoState === 'on') setAO(true); return; }
     if (autoState === 'on' && aoOn && now - autoT > 4000 && frameMs > 34) { autoState = 'off'; setAO(false); }
   }
-  function setQuality(q) {
-    api.quality = ['auto', 'high', 'medium', 'fast'].includes(q) ? q : 'auto';
-    if (api.quality === 'high') setAO(true);
-    else { setAO(false); if (api.quality === 'auto') { autoState = built ? 'measure' : 'wait'; autoT = performance.now(); frameMs = 16; } }
-    updateLod(true);
-    return api.quality;
-  }
   if (api.quality === 'high') setTimeout(() => setAO(true), 0);
   function loop(now) {
     if (disposed) return;
@@ -1647,10 +1615,8 @@ const isLand = isLandF, isInner = f => f.properties.layer === 'inner';
   requestAnimationFrame(loop);
 
   Object.assign(api, {
-    setLayer, setTime, setGround, setLabels, setFilter, setQuality, aoActive: () => aoOn, blockStats, select, selectLandmark, clearSelection, reset, flyToBlock, search, flyTo: (e, n, dist, polar, az, dur) => flyTo(new THREE.Vector3(e, 0, -n), dist, polar, az, dur),
-    turn: (deg, tilt = 0) => turnBy(deg * PI / 180, tilt * PI / 180), zoomIn: () => zoomBy(1.7), zoomOut: () => zoomBy(1 / 1.7),
-    get: id => { const p = byId.get(+id); return p ? publicProps(p) : null; },
-    getLandmark: id => { const lm = lmById.get(+id); return lm ? publicLm(lm) : null; },
+    setLayer, setTime, setGround, setFilter, blockStats, select, selectLandmark, reset, flyToBlock, search, flyTo: (e, n, dist, polar, az, dur) => flyTo(new THREE.Vector3(e, 0, -n), dist, polar, az, dur),
+    zoomIn: () => zoomBy(1.7), zoomOut: () => zoomBy(1 / 1.7),
     rendered: () => built && frames > 3, requestRender: () => {}, resize, dispose, setPlotStatus, intro
   });
   // a Society Head's status update (kept in the browser until there is a backend) shown on the map at once

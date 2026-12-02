@@ -50,4 +50,3 @@ export function Pager({ page, pages, onPage }) {
 }
 
 export const fmtNum = n => (n == null ? '–' : Number(n).toLocaleString());
-export const pct = (a, b) => (b ? Math.round(a / b * 100) : 0) + '%';

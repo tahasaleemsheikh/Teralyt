@@ -5,7 +5,6 @@ export const DATA_URL = BASE + 'data/';
 export const BLOCKS = ['A', 'B', 'C', 'D', 'E', 'F', 'X'];
 export const SIZES = ['5 Marla', '10 Marla', '20 Marla', 'Commercial'];
 export const STATUSES = ['Available', 'Reserved', 'Sold', 'Unknown'];
-export const SOCIETY = { name: 'FDA City', city: 'Faisalabad', centre: [31.525, 73.088] };
 
 const cache = {};
 function getJSON(name) {
@@ -41,7 +40,6 @@ export function loadPlots() {
 
 export const loadOutlines = blk => getJSON('outlines/' + blk + '.json');
 export const loadRoads = () => getJSON('roads.geojson');
-export const loadBoundary = () => getJSON('boundary.geojson');
 
 const KIND_LABEL = { highschool: 'High school', postoffice: 'Post office, police and telephone exchange', community: 'Community centre', hotel: 'Hotel site', firestation: 'Fire brigade', office: 'Office', shops: 'Shops', dispensary: 'Dispensary', homes: 'FDA City Homes', metro: 'Metro store', sewerage: 'Sewerage works', nala: 'Storm drain (nalla)', mosque: 'Mosque', school: 'School', playground: 'Playground', commercial: 'Commercial', park: 'Park', hospital: 'Hospital', sports: 'Sports', civic: 'Public building', university: 'University', stadium: 'Stadium', cinema: 'Cinema', multipurpose: 'Multi-purpose', site: 'Reserved site', grid: 'Grid station', graveyard: 'Graveyard', cng: 'CNG station', shrine: 'Shrine', gate: 'Main gate', roundabout: 'Roundabout' };
 export const kindLabel = k => KIND_LABEL[k] || 'Facility';
@@ -114,17 +112,4 @@ export function search(db, lms, q, limit = 60) {
     for (const p of db.list) { if (items.length >= limit) break; if (norm(p.no).includes(Q)) addPlot(p); }
   }
   return { kind: 'text', items };
-}
-
-/** counts per block, size, status, development class and built for a list of plots */
-export function summarise(list, statusOf = p => p.status) {
-  const s = { total: list.length, built: 0, size: {}, status: {}, dev: {}, block: {} };
-  for (const p of list) {
-    if (p.built) s.built++;
-    s.size[p.size] = (s.size[p.size] || 0) + 1;
-    const st = statusOf(p); s.status[st] = (s.status[st] || 0) + 1;
-    s.dev[p.dev] = (s.dev[p.dev] || 0) + 1;
-    s.block[p.blk] = (s.block[p.blk] || 0) + 1;
-  }
-  return s;
 }

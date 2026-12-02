@@ -46,10 +46,7 @@ PAGE = "https://emap.pk/fda-city-faisalabad-map"
 S, W, N, E = 31.50136, 73.06612, 31.54504, 73.10260      # plan bounds published by emap.pk (map 117)
 Z = 19
 TESSERACT = r"C:\Program Files\Tesseract-OCR\tesseract.exe"
-LAT_REF = 31.525
 MPP = 156543.03392 * math.cos(math.radians(31.523)) / 2 ** Z    # metres per zoom-19 pixel here (0.255)
-KX = 111320.0 * math.cos(math.radians(LAT_REF))
-KY = 111320.0
 
 
 def tile_xy(lon, lat, z=Z):
@@ -499,19 +496,6 @@ def to_ll(gx, gy):
 
 
 # ------------------------------------------------------------------------------------------------
-def glyphs(a, light=False):
-    """digit strokes: thick, compact dark shapes (white ones on dark red commercial plots when light=True)"""
-    rgb = a[..., :3].astype(np.int16)
-    al = a[..., 3] > 200
-    ink = ((rgb.min(2) > 205) if light else (rgb.max(2) < 120)) & al
-    core = ndi.binary_opening(ink, structure=np.ones((3, 3)))
-    lab, n = ndi.label(core)
-    keep = np.zeros(n + 1, bool)
-    for i, sl in enumerate(ndi.find_objects(lab)):
-        keep[i + 1] = max(sl[0].stop - sl[0].start, sl[1].stop - sl[1].start) <= 70
-    return ndi.binary_dilation(keep[lab], iterations=1) & ink
-
-
 def cell_text(a, ring_local, fill_rgb):
     """the number printed in a cell, turned so that its text line is horizontal; returns (image, n_glyphs) or None.
     The text may still be upside down or turned by 90 degrees: the caller tries all four turns."""
@@ -570,7 +554,7 @@ def cell_text(a, ring_local, fill_rgb):
     ys, xs = np.nonzero(keep)
     cx, cy = xs.mean(), ys.mean()
     cov = np.cov(np.stack([xs - cx, ys - cy]))
-    ev, evec = np.linalg.eigh(cov)
+    _, evec = np.linalg.eigh(cov)
     vx, vy = evec[:, 1]                              # main axis of the ink
     ang = math.degrees(math.atan2(vy, vx))
     M = cv2.getRotationMatrix2D((float(cx), float(cy)), ang, 1.0)
@@ -793,7 +777,7 @@ def digits():
     X, Y = X[keep], Y[keep]
     print(f"digits: {len(X)} training glyphs, per digit {np.bincount(Y, minlength=10).tolist()}")
     mu = X.mean(0)
-    U, Sv, Vt = np.linalg.svd(X - mu, full_matrices=False)
+    Vt = np.linalg.svd(X - mu, full_matrices=False)[2]
     P = Vt[:40].T
     Xp = (X - mu) @ P
     Xn = (Xp ** 2).sum(1)
@@ -808,9 +792,6 @@ def digits():
             d = int(votes.argmax())
             out.append((d, float(np.sqrt(max(0, D[i, idx[i, 0]]))), int(votes.max())))
         return out
-    # self-check on a held-out half
-    half = len(X) // 2
-    perm = rng.permutation(len(X))
     # 2. read every crop in four turns
     knn = {}
     for b0 in range(0, len(crops), 2000):

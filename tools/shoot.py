@@ -4,7 +4,7 @@ usage: python -I tools/shoot.py <url> <out.png> [--click X,Y] [--js "expr"] [--w
 Waits for window.__map.ready and window.__map.rendered() before capturing.
 Prints console messages and page errors, which is how we catch runtime bugs.
 """
-import argparse, sys, time
+import argparse, time
 from playwright.sync_api import sync_playwright
 
 ap = argparse.ArgumentParser()
