@@ -29,9 +29,9 @@ const COLORS = {
   sat: { built: '#9c8a72', vacant: '#ddd2b2' },
   size: { '5 Marla': '#8fd16a', '10 Marla': '#ee8fb8', '20 Marla': '#7fa6e6', 'Commercial': '#f0a040' }
 };
-const KIND_LABEL = { highschool: 'High school', postoffice: 'Post office, police station, telephone exchange', community: 'Community centre', hotel: 'Hotel site', firestation: 'Fire brigade', office: 'Office', shops: 'Shops', dispensary: 'Dispensary', homes: 'FDA City Homes', metro: 'Metro store', sewerage: 'Sewerage works', nala: 'Storm drain (nalla)', mosque: 'Mosque', school: 'School', playground: 'Playground', commercial: 'Commercial', park: 'Park', hospital: 'Hospital', sports: 'Sports', civic: 'Public building', university: 'University', stadium: 'Stadium', cinema: 'Cinema', multipurpose: 'Multi-purpose', site: 'Reserved site', grid: 'Grid station', graveyard: 'Graveyard', cng: 'CNG', shrine: 'Shrine', gate: 'Main gate', roundabout: 'Roundabout' };
-const KIND_ICON = { mosque: '🕌', shrine: '🕌', school: '🏫', highschool: '🏫', university: '🎓', park: '🌳', playground: '⚽', sports: '🏟', stadium: '🏟', hospital: '🏥', dispensary: '🏥', commercial: '🛍', shops: '🛍', metro: '🛒', gate: '🚧', graveyard: '🪦', grid: '⚡', cng: '⛽', firestation: '🚒', postoffice: '📮', community: '🏛', civic: '🏛', hotel: '🏨', office: '🏢', multipurpose: '🏢', cinema: '🎬', sewerage: '💧', nala: '🌊', homes: '🏘', site: '📍', roundabout: '⭕' };
-const KIND_COLOR = { highschool: '#a5533a', postoffice: '#8a3b3b', community: '#8a6d3b', hotel: '#2e6fb6', firestation: '#c3392b', office: '#4a5a8a', shops: '#2e6fb6', dispensary: '#c3392b', homes: '#b5651d', metro: '#0b3a7a', sewerage: '#4a6a7a', nala: '#2b7fc4', mosque: '#2e8a57', school: '#a5533a', playground: '#5aa647', commercial: '#2e6fb6', park: '#3f8f3f', hospital: '#c3392b', sports: '#0e6e8a', civic: '#8a6d3b', university: '#7a2e1d', stadium: '#1d6b3c', cinema: '#6d4fa0', multipurpose: '#2d3b6b', site: '#b5651d', grid: '#b08a1a', graveyard: '#55624a', cng: '#1d6b3c', shrine: '#2e8a57', gate: '#8a6d3b', roundabout: '#3f8f3f' };
+const KIND_LABEL = { highschool: 'High school', postoffice: 'Post office, police station, telephone exchange', community: 'Community centre', hotel: 'Hotel site', firestation: 'Fire brigade', office: 'Office', shops: 'Shops', dispensary: 'Dispensary', homes: 'FDA City Homes', metro: 'Metro store', sewerage: 'Sewerage works', nala: 'Storm drain (nalla)', mosque: 'Mosque', school: 'School', playground: 'Playground', commercial: 'Commercial', park: 'Park', hospital: 'Hospital', sports: 'Sports', civic: 'Public building', site: 'Reserved site', grid: 'Grid station', graveyard: 'Graveyard', cng: 'CNG', shrine: 'Shrine', gate: 'Main gate', roundabout: 'Roundabout' };
+const KIND_ICON = { mosque: '🕌', shrine: '🕌', school: '🏫', highschool: '🏫', park: '🌳', playground: '⚽', sports: '🏟', hospital: '🏥', dispensary: '🏥', commercial: '🛍', shops: '🛍', metro: '🛒', gate: '🚧', graveyard: '🪦', grid: '⚡', cng: '⛽', firestation: '🚒', postoffice: '📮', community: '🏛', civic: '🏛', hotel: '🏨', office: '🏢', sewerage: '💧', nala: '🌊', homes: '🏘', site: '📍', roundabout: '⭕' };
+const KIND_COLOR = { highschool: '#a5533a', postoffice: '#8a3b3b', community: '#8a6d3b', hotel: '#2e6fb6', firestation: '#c3392b', office: '#4a5a8a', shops: '#2e6fb6', dispensary: '#c3392b', homes: '#b5651d', metro: '#0b3a7a', sewerage: '#4a6a7a', nala: '#2b7fc4', mosque: '#2e8a57', school: '#a5533a', playground: '#5aa647', commercial: '#2e6fb6', park: '#3f8f3f', hospital: '#c3392b', sports: '#0e6e8a', civic: '#8a6d3b', site: '#b5651d', grid: '#b08a1a', graveyard: '#55624a', cng: '#1d6b3c', shrine: '#2e8a57', gate: '#8a6d3b', roundabout: '#3f8f3f' };
 
 export function Society3D(el, opts = {}) {
   opts = Object.assign({ dataUrl: 'data/', layer: 'cls', onPick: null, onHover: null, onStatus: null, audit: false }, opts);
@@ -238,7 +238,7 @@ export function Society3D(el, opts = {}) {
   api.modelAudit = [];
   const MIN_SITE = { mosque: [30, 22], school: [42, 30], highschool: [42, 30], commercial: [30, 18], shops: [30, 18], dispensary: [18, 14], shrine: [16, 14], park: [16, 12],
     playground: [44, 32], cng: [26, 18], hospital: [70, 50], sports: [60, 40], civic: [50, 34], community: [50, 34], firestation: [34, 26], office: [50, 34], postoffice: [70, 34], graveyard: [16, 12], grid: [30, 20], sewerage: [30, 24] };
-  const GREEN_SITES = new Set(['park', 'playground', 'sports', 'university', 'hospital', 'hotel', 'office', 'community']);
+  const GREEN_SITES = new Set(['park', 'playground', 'sports', 'hospital', 'hotel', 'office', 'community']);
   const notePoint = (group, x, z) => { if (opts.audit) (group.userData.pts || (group.userData.pts = [])).push([x, z]); };
   function auditModel(group, poly, p, holes = []) {
     let n = 0, out = 0, maxd = 0, inHole = 0; const v = new THREE.Vector3();
@@ -492,7 +492,7 @@ const isLand = isLandF, isInner = f => f.properties.layer === 'inner';
         // one carriageway of a dual road; the centre median lies on its right (traffic keeps left), median_in metres away
         const [inner, outer] = carriageEdges(l.p), c = (inner + outer) / 2;
         stripe(l.pts, c, 3, 6, .13); stripe(l.pts, outer - .35, 1, 0, .16); stripe(l.pts, inner + .35, 1, 0, .16);
-        along(l.pts, 38, 9, (x, y, ux, uy, t) => { const off = w / 2 + 1.2, px = x - uy * off, py = y + ux * off; if (inB(px, py)) lamps.street.push([px, Y.verge, -py, Math.atan2(-ux, uy) + PI]); });
+        along(l.pts, 38, 9, (x, y, ux, uy) => { const off = w / 2 + 1.2, px = x - uy * off, py = y + ux * off; if (inB(px, py)) lamps.street.push([px, Y.verge, -py, Math.atan2(-ux, uy) + PI]); });
         along(l.pts, 19, 4, (x, y, ux, uy, t) => { const off = w / 2 + 2.6, px = x - uy * off, py = y + ux * off; if (inB(px, py) && Math.round(t / 19) % 2) trees.round.push([px, Y.verge, -py, .85]); });
       } else if (cls === 'road85') {
         stripe(l.pts, 0, 3, 5, .13); stripe(l.pts, w / 2 - .35, 1, 0, .16); stripe(l.pts, -(w / 2 - .35), 1, 0, .16);
@@ -504,7 +504,7 @@ const isLand = isLandF, isInner = f => f.properties.layer === 'inner';
         stripe(l.pts, mi + .3, 1, 0, .14); stripe(l.pts, -(mi + .3), 1, 0, .14);     // inner edge lines beside the median
         stripe(l.pts, lane, 3, 6, .14); stripe(l.pts, -lane, 3, 6, .14);             // lane lines
         stripe(l.pts, w / 2 - .4, 1, 0, .18); stripe(l.pts, -(w / 2 - .4), 1, 0, .18);
-        along(l.pts, 36, 8, (x, y, ux, uy, t) => { for (const s of [1, -1]) { const off = s * (w / 2 + 1.4), px = x - uy * off, py = y + ux * off; if (inB(px, py)) lamps.street.push([px, Y.verge, -py, Math.atan2(-(s * ux), s * uy) + PI]); } });
+        along(l.pts, 36, 8, (x, y, ux, uy) => { for (const s of [1, -1]) { const off = s * (w / 2 + 1.4), px = x - uy * off, py = y + ux * off; if (inB(px, py)) lamps.street.push([px, Y.verge, -py, Math.atan2(-(s * ux), s * uy) + PI]); } });
         along(l.pts, 18, 0, (x, y, ux, uy, t) => { for (const s of [1, -1]) { const off = s * (w / 2 + 2.8), px = x - uy * off, py = y + ux * off; if (inB(px, py) && Math.round(t / 18) % 3) trees.round.push([px, Y.verge, -py, .85]); } });
       } else if (cls === 'main') {
         // each carriageway of the boulevard and the main entrance road (about 11 m) carries two lanes, divided by a
@@ -1197,7 +1197,7 @@ const isLand = isLandF, isInner = f => f.properties.layer === 'inner';
   function updateLabels(now) {
     const dist = camera.position.distanceTo(controls.target);
     for (const o of blockLabels) o.visible = api.labels && dist > 650;
-    for (const o of lmLabels) { const d = camera.position.distanceTo(o.position), lm = o.userData.lm; const major = ['hospital', 'gate', 'stadium', 'university', 'cinema', 'nala'].includes(lm.kind) || lm.monument === 'clocktower'; const minor = lm.kind === 'park' || lm.kind === 'roundabout'; o.visible = api.labels && (major ? dist < 3200 && d < 3600 : dist < (minor ? 700 : 1250) && d < (minor ? 900 : 1500)); }
+    for (const o of lmLabels) { const d = camera.position.distanceTo(o.position), lm = o.userData.lm; const major = ['hospital', 'gate', 'nala'].includes(lm.kind) || lm.monument === 'clocktower'; const minor = lm.kind === 'park' || lm.kind === 'roundabout'; o.visible = api.labels && (major ? dist < 3200 && d < 3600 : dist < (minor ? 700 : 1250) && d < (minor ? 900 : 1500)); }
     if (now - lastPlotLabelUpdate < 220) return;
     lastPlotLabelUpdate = now;
     let used = 0;
@@ -1463,7 +1463,6 @@ const isLand = isLandF, isInner = f => f.properties.layer === 'inner';
       const old = [...tiles.values()].filter(t => !show.has(t) && !t.loading).sort((a, b) => a.used - b.used).slice(0, tiles.size - 360);
       for (const t of old) { if (t.mesh.material.map) t.mesh.material.map.dispose(); t.mesh.material.dispose(); tileGroup.remove(t.mesh); tiles.delete(t.key); }
     }
-    api.tileStats = { want: want.length, shown: show.size, cached: tiles.size, loading: tileLoads };
   }
   function setGround(kind) {
     api.ground = kind === 'satellite' ? 'satellite' : 'plan';
@@ -1523,7 +1522,7 @@ const isLand = isLandF, isInner = f => f.properties.layer === 'inner';
     // turning and tilting without a right mouse button (touchpads, phones): buttons under the compass (press and
     // hold to keep turning), dragging the compass, the arrow keys, or Shift + drag on the map
     let compDrag = null;
-    comp.addEventListener('click', e => { if (compDrag && compDrag.moved) return; flyTo(controls.target.clone(), camera.position.distanceTo(controls.target), currentPolar(), 0, .8); });
+    comp.addEventListener('click', () => { if (compDrag && compDrag.moved) return; flyTo(controls.target.clone(), camera.position.distanceTo(controls.target), currentPolar(), 0, .8); });
     comp.addEventListener('pointerdown', e => { compDrag = { x: e.clientX, moved: false }; comp.setPointerCapture(e.pointerId); });
     comp.addEventListener('pointermove', e => { if (!compDrag) return; const dx = e.clientX - compDrag.x; if (Math.abs(dx) > 2) { compDrag.moved = true; compDrag.x = e.clientX; turnNow(-dx * .012, 0); } });
     comp.addEventListener('pointerup', () => setTimeout(() => { compDrag = null; }, 0));

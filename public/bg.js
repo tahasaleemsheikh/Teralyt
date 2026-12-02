@@ -533,7 +533,7 @@
       g.closePath(); g.fill();
     }
 
-    function bakeSoil(L, i) {
+    function bakeSoil(L) {
       var x, y, miny = 1e9;
       for (x = 0; x <= W; x += 12) miny = Math.min(miny, baseY(L, x));
       var top = Math.floor(miny - H * .05), hh = Math.ceil(H * 1.12 - top);
@@ -603,7 +603,7 @@
 
       LDEF.forEach(function (L, i) {
         L.ph = i * 2.7 + .4; L.nz = makeNoise(40 + i * 11); L.off = 0; L.list = [];
-        if (L.soil) bakeSoil(L, i); else bakeHill(L, i);
+        if (L.soil) bakeSoil(L); else bakeHill(L, i);
       });
 
       blades = []; var rb = rng(5), x;
