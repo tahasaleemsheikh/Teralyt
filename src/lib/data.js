@@ -41,7 +41,7 @@ export function loadPlots() {
 export const loadOutlines = blk => getJSON('outlines/' + blk + '.json');
 export const loadRoads = () => getJSON('roads.geojson');
 
-const KIND_LABEL = { highschool: 'High school', postoffice: 'Post office, police and telephone exchange', community: 'Community centre', hotel: 'Hotel site', firestation: 'Fire brigade', office: 'Office', shops: 'Shops', dispensary: 'Dispensary', homes: 'FDA City Homes', metro: 'Metro store', sewerage: 'Sewerage works', nala: 'Storm drain (nalla)', mosque: 'Mosque', school: 'School', playground: 'Playground', commercial: 'Commercial', park: 'Park', hospital: 'Hospital', sports: 'Sports', civic: 'Public building', university: 'University', stadium: 'Stadium', cinema: 'Cinema', multipurpose: 'Multi-purpose', site: 'Reserved site', grid: 'Grid station', graveyard: 'Graveyard', cng: 'CNG station', shrine: 'Shrine', gate: 'Main gate', roundabout: 'Roundabout' };
+const KIND_LABEL = { highschool: 'High school', postoffice: 'Post office, police and telephone exchange', community: 'Community centre', hotel: 'Hotel site', firestation: 'Fire brigade', office: 'Office', shops: 'Shops', dispensary: 'Dispensary', homes: 'FDA City Homes', metro: 'Metro store', sewerage: 'Sewerage works', nala: 'Storm drain (nalla)', mosque: 'Mosque', school: 'School', playground: 'Playground', commercial: 'Commercial', park: 'Park', hospital: 'Hospital', sports: 'Sports', civic: 'Public building', site: 'Reserved site', grid: 'Grid station', graveyard: 'Graveyard', cng: 'CNG station', shrine: 'Shrine', gate: 'Main gate', roundabout: 'Roundabout' };
 export const kindLabel = k => KIND_LABEL[k] || 'Facility';
 
 function centre(g) {

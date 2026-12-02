@@ -7,41 +7,6 @@
    1152
   ]
  },
- "control_points": [
-  {
-   "px": [
-    945,
-    487
-   ],
-   "lonlat": [
-    73.082462,
-    31.520554
-   ],
-   "what": "Roundabout between Block A and Block B (OSM way 286093895)"
-  },
-  {
-   "px": [
-    1220,
-    487
-   ],
-   "lonlat": [
-    73.087766,
-    31.52568
-   ],
-   "what": "Roundabout between Block B and Block C (OSM way 286093126)"
-  },
-  {
-   "px": [
-    570,
-    630
-   ],
-   "lonlat": [
-    73.078424,
-    31.511277
-   ],
-   "what": "Block A south-west roundabout (OSM way 376583795)"
-  }
- ],
  "envelope": [
   [
    150,
@@ -191,8 +156,7 @@
     885,
     800
    ]
-  },
-  "f_strip_max_y": 728
+  }
  },
  "zones": [
   {
@@ -1115,165 +1079,6 @@
    ]
   }
  ],
- "complexes": [],
- "complex_parts": {
-  "standard": [
-   {
-    "kind": "mosque",
-    "name": "Jamia Mosque ({b})",
-    "r": [
-     0.0,
-     0.0,
-     0.32,
-     0.34
-    ]
-   },
-   {
-    "kind": "school",
-    "name": "Govt. Primary School ({b})",
-    "r": [
-     0.0,
-     0.34,
-     0.32,
-     1.0
-    ]
-   },
-   {
-    "kind": "playground",
-    "name": "Playground {b}",
-    "r": [
-     0.32,
-     0.0,
-     1.0,
-     0.76
-    ]
-   },
-   {
-    "kind": "commercial",
-    "name": "Commercial Centre ({b})",
-    "r": [
-     0.32,
-     0.76,
-     1.0,
-     1.0
-    ]
-   }
-  ],
-  "standard_dispensary": [
-   {
-    "kind": "mosque",
-    "name": "Jamia Mosque ({b})",
-    "r": [
-     0.0,
-     0.0,
-     0.4,
-     0.34
-    ]
-   },
-   {
-    "kind": "school",
-    "name": "Govt. Primary School ({b})",
-    "r": [
-     0.0,
-     0.34,
-     0.4,
-     1.0
-    ]
-   },
-   {
-    "kind": "playground",
-    "name": "Playground {b}",
-    "r": [
-     0.4,
-     0.0,
-     1.0,
-     0.75
-    ]
-   },
-   {
-    "kind": "dispensary",
-    "name": "Dispensary ({b})",
-    "r": [
-     0.4,
-     0.75,
-     0.5,
-     1.0
-    ]
-   },
-   {
-    "kind": "commercial",
-    "name": "Commercial Centre ({b})",
-    "r": [
-     0.5,
-     0.75,
-     1.0,
-     1.0
-    ]
-   }
-  ],
-  "homes_centre": [
-   {
-    "kind": "commercial",
-    "name": "Commercial Centre (FDA City Homes)",
-    "r": [
-     0.0,
-     0.0,
-     0.21,
-     0.51
-    ]
-   },
-   {
-    "kind": "school",
-    "name": "Primary School (FDA City Homes)",
-    "r": [
-     0.0,
-     0.51,
-     0.21,
-     1.0
-    ]
-   },
-   {
-    "kind": "playground",
-    "name": "Playground E-6",
-    "r": [
-     0.22,
-     0.0,
-     0.62,
-     0.7
-    ]
-   },
-   {
-    "kind": "civic",
-    "name": "Public Building",
-    "r": [
-     0.22,
-     0.7,
-     0.62,
-     1.0
-    ]
-   },
-   {
-    "kind": "sports",
-    "name": "Sports Complex",
-    "r": [
-     0.69,
-     0.0,
-     1.0,
-     0.61
-    ]
-   },
-   {
-    "kind": "hospital",
-    "name": "FDA City Hospital",
-    "r": [
-     0.69,
-     0.61,
-     1.0,
-     1.0
-    ]
-   }
-  ]
- },
  "parks": [
   {
    "px": [
@@ -2921,13 +2726,5 @@
    ],
    "name": "Main entrance road"
   }
- ],
- "official_widths_ft": {
-  "main": 202,
-  "divider": 85,
-  "road85": 85,
-  "road110": 110,
-  "collector": 60,
-  "residential": 40
- }
+ ]
 }

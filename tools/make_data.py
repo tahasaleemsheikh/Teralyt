@@ -206,10 +206,6 @@ class Plan:
     def line(self, item):
         return LineString([self.to_m(x, y, item.get("sheet", "overall")) for x, y in item["px"]])
 
-    def rect(self, r):
-        x0, y0, x1, y1 = r
-        return Polygon([self.to_m(*p) for p in [(x0, y0), (x1, y0), (x1, y1), (x0, y1)]])
-
     def load_image(self):
         cache = os.path.join(SRC, "cache")
         os.makedirs(cache, exist_ok=True)
@@ -1721,12 +1717,6 @@ def main():
             add_lm(largest(z["poly"].difference(surf.buffer(3))), z["kind"], z["name"], z.get("block"), z, {"outside": True})
         elif z["kind"] != "homes":
             add_lm(carve(z["poly"], 0.9 if z.get("source") else 0.5, 60, z.get("kanal")), z["kind"], z["name"], z.get("block"), z)
-    for c in feats["complexes"]:
-        x0, y0, x1, y1 = c["px"]
-        for part in feats["complex_parts"][c["parts"]]:
-            rx0, ry0, rx1, ry1 = part["r"]
-            r = (x0 + (x1 - x0) * rx0, y0 + (y1 - y0) * ry0, x0 + (x1 - x0) * rx1, y0 + (y1 - y0) * ry1)
-            add_lm(carve(plan.rect(r).buffer(-2.0, join_style=2), 0.7), part["kind"], part["name"].format(b=c["block"]), c["block"])
     homes = next(z for z in zones if z["kind"] == "homes")
     homes_land = carve(homes["poly"], 0.35, 500)
     for f in feats["facilities"]:
@@ -2547,8 +2537,8 @@ def preview(path, outline, P, landmarks, plot_feats, road_feats, nala, plan, gre
         pg = Polygon([xy(*c) for c in f["geometry"]["coordinates"][0]])
         ax.fill(*pg.exterior.xy, color=SZ[f["properties"]["size"]], ec="#555", lw=0.1)
     KC = {"park": "#3f9f4f", "playground": "#8fd16a", "school": "#d98b5f", "highschool": "#c9703f", "mosque": "#ffffff", "commercial": "#4a86d0", "dispensary": "#ff9090",
-          "hospital": "#e05c5c", "sports": "#c7a0e0", "civic": "#c9b48a", "stadium": "#60d0a0", "university": "#e0b0a0", "cinema": "#9050c0",
-          "multipurpose": "#8080d0", "grid": "#888", "graveyard": "#8a8a6a", "cng": "#e0e070", "shrine": "#2e8a57", "homes": "#f0e0b0",
+          "hospital": "#e05c5c", "sports": "#c7a0e0", "civic": "#c9b48a",
+          "grid": "#888", "graveyard": "#8a8a6a", "cng": "#e0e070", "shrine": "#2e8a57", "homes": "#f0e0b0",
           "metro": "#f0e040", "sewerage": "#6a8a9a", "roundabout": "#2f7f2f", "hotel": "#70c0e0", "postoffice": "#d0a0a0", "community": "#e0c080",
           "firestation": "#f06060", "office": "#b0b0d0", "shops": "#80a0e0"}
     for f in landmarks:

@@ -9,7 +9,7 @@ import { statusOf, statusSource, useStatusOverrides, useStatusLog, useSaved, tog
 import { useSession } from '../lib/auth.js';
 import { fmtTime } from '../lib/store.js';
 
-const NEAR = [['Mosque', ['mosque']], ['Park', ['park', 'playground']], ['School', ['school', 'highschool', 'university']], ['Hospital or dispensary', ['hospital', 'dispensary']], ['Shops', ['commercial', 'shops', 'metro']], ['Main gate', ['gate']]];
+const NEAR = [['Mosque', ['mosque']], ['Park', ['park', 'playground']], ['School', ['school', 'highschool']], ['Hospital or dispensary', ['hospital', 'dispensary']], ['Shops', ['commercial', 'shops', 'metro']], ['Main gate', ['gate']]];
 
 function NoPlot() {
   const viewed = useViewed(), [data] = useAsync(loadPlots);

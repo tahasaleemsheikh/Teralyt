@@ -1,8 +1,7 @@
 // Terralyt procedural 3D models for the FDA City society scene (three.js).
 // Every landmark on the official FDA City block maps has a builder here:
 // mosque, school, playground, commercial centre (with dispensary and water tank),
-// park, hospital, sports complex, public building, university, cricket stadium,
-// IMAX theatre, multi-purpose zone, grid station, graveyard, CNG station, shrine,
+// park, hospital, sports complex, public building, grid station, graveyard, CNG station, shrine,
 // main gate and roundabout monuments (Clock Tower replica, fountain).
 //
 // Builders work in a local frame: X along the footprint's long axis (length L),
@@ -228,7 +227,7 @@ function textTex(text, o = {}) {
   }), { repeat: false });
 }
 function clockTex() {
-  return tex(cv(256, 256, (g, w) => {
+  return tex(cv(256, 256, g => {
     g.fillStyle = '#f7f1e1'; g.beginPath(); g.arc(128, 128, 122, 0, 2 * PI); g.fill();
     g.lineWidth = 8; g.strokeStyle = '#2b2118'; g.stroke();
     for (let i = 0; i < 12; i++) { const a = i / 12 * 2 * PI; g.lineWidth = i % 3 ? 4 : 8; g.beginPath(); g.moveTo(128 + Math.sin(a) * 92, 128 - Math.cos(a) * 92); g.lineTo(128 + Math.sin(a) * 110, 128 - Math.cos(a) * 110); g.stroke(); }
@@ -259,9 +258,6 @@ function parkingTex() {
     g.fillStyle = '#45474b'; g.fillRect(0, 0, w, h); speckle(g, w, h, ['#2f3033', '#5a5c60'], 1500, 5);
     g.fillStyle = '#e9e9e2'; for (let x = 0; x < w; x += 64) g.fillRect(x, 0, 5, h * .62); g.fillRect(0, h * .62, w, 4);
   }));
-}
-function seatsTex() {
-  return tex(cv(64, 256, (g, w, h) => { for (let y = 0; y < h; y += 16) { g.fillStyle = (y / 16) % 4 === 0 ? '#e8e2d2' : '#2f7d4f'; g.fillRect(0, y, w, 12); g.fillStyle = '#7d7a74'; g.fillRect(0, y + 12, w, 4); } }));
 }
 
 function waterNormals() {
@@ -308,8 +304,8 @@ export function createMaterials({ lite = false } = {}) {
     verge: T(metres(groundTex('#8fa066', ['#7f9258', '#9aa870', '#a69a72', '#748a4e', '#b0a47c'], 5200, 13, null), 6)),
     // plain colours
     white: S('#f2efe8'), cream: S('#e8dcc4'), sand: S('#d6b88a'), brick: S('#a5533a'), concrete: S('#b8b3aa'), darkConcrete: S('#7b7770'),
-    roofGray: S('#8f8b84'), roofDark: S('#55524d'), terracotta: S('#a14b30'), wood: S('#7a5232'), red: S('#c3392b'), blue: S('#2e6fb6'),
-    yellow: S('#e9b738'), orange: S('#e07b2c'), black: S('#232323'), green: S('#2f7d4f'), purple: S('#6d4fa0'),
+    terracotta: S('#a14b30'), wood: S('#7a5232'), red: S('#c3392b'), blue: S('#2e6fb6'),
+    yellow: S('#e9b738'), orange: S('#e07b2c'), green: S('#2f7d4f'),
     steel: S('#9aa1a8', { metalness: .6, roughness: .35 }), darkSteel: S('#4b5056', { metalness: .5, roughness: .45 }),
     lattice: S('#9aa1a8', { metalness: .6, roughness: .4, wireframe: true }),
     gold: S('#d6a840', { metalness: .85, roughness: .28 }), domeGreen: S('#2e8a57', { metalness: .25, roughness: .35 }), domeWhite: S('#f5f3ee', { roughness: .35 }),
@@ -323,7 +319,7 @@ export function createMaterials({ lite = false } = {}) {
     lampOn: new THREE.MeshStandardMaterial({ color: '#fff4d6', emissive: new THREE.Color('#ffd27a'), emissiveIntensity: 0 }),
     // textured fields
     football: T(footballTex()), tennis: T(courtTex('#3f7a62', '#3b6fa8', '#ffffff', 'tennis')), basket: T(courtTex('#9b5a3a', '#c9773f', '#ffffff', 'basket')),
-    parking: T(parkingTex()), helipad: T(helipadTex()), seats: T(seatsTex(), { side: THREE.DoubleSide }),
+    parking: T(parkingTex()), helipad: T(helipadTex()),
     clock: new THREE.MeshStandardMaterial({ map: clockTex(), emissive: new THREE.Color('#fff2cc'), emissiveIntensity: 0 }),
     flag: new THREE.MeshStandardMaterial({ map: flagTex(), side: THREE.DoubleSide, roughness: .9 }),
     // facades (uv in units of 4 bays x 4 floors); walls are photographed plaster or brick, tinted
@@ -805,55 +801,6 @@ B.civic = (k, L, W) => {
   for (let x = -L / 2 + 4; x < L / 2; x += 9) { k.tree(x, -W / 2 + 2, 'cone', .9); }
   if (L * W > 6000) k.fillTrees([[-bw / 2 - 3, -bd / 2 - 3, bw / 2 + 3, bd / 2 + 9]], 11, 5);
 };
-
-B.university = (k, L, W) => {
-  const M = k.M;
-  k.ground(M.lawn, .03);
-  k.wall(1.8, .35, M.brick, 10, M.cream);
-  const bd = 12;
-  k.building(L - 12, bd, 4, M.facBrick, 0, -W / 2 + 4 + bd / 2, 0);
-  for (const s of [-1, 1]) k.building(bd, W * .55, 4, M.facBrick, s * (L / 2 - 4 - bd / 2), -W / 2 + 4 + bd + W * .275, 0);
-  k.plane(4, W - 8, M.paving, 0, .05, 0, 0, { metres: true });
-  const tx = 0, tz = -W / 2 + 4 + bd + 6;
-  k.box(6, 30, 6, M.brick, tx, 0, tz); k.box(6.8, 1, 6.8, M.cream, tx, 22, tz);
-  for (const [dx, dz, ry] of [[0, 3.42, 0], [0, -3.42, PI], [3.42, 0, PI / 2], [-3.42, 0, -PI / 2]]) k.geo(new THREE.CircleGeometry(2.2, 32), M.clock, tx + dx, 26, tz + dz, ry, { keep: true });
-  k.cyl(0, 4.8, 6, 4, M.terracotta, tx, 30, tz, { ry: PI / 4 });
-  for (let i = 0; i < 18; i++) { const x = (i % 6 - 2.5) * L / 7, z = W / 2 - 6 - Math.floor(i / 6) * 7; if (k.inside(x, z, 3)) k.tree(x, z, i % 3 ? 'round' : 'cone', 1); }
-  if (k.gate) k.sign('UNIVERSITY (PROPOSED)', 11, 1.4, k.gate.x + k.gate.nx * .4, 2.4, k.gate.z + k.gate.nz * .4, k.gate.ry, { bg: '#5a1f1f' });
-};
-
-B.stadium = (k, L, W) => {
-  const M = k.M;
-  k.ground(M.paving, .03);
-  const a = L / 2 - 3, b = W / 2 - 3;
-  const bowl = new THREE.CylinderGeometry(1, .74, 1, 64, 1, true); bowl.translate(0, .5, 0); bowl.scale(a, 15, b);
-  k.geo(bowl, M.seats, 0, 0, 0);
-  const outer = new THREE.CylinderGeometry(1, 1, 1, 64, 1, true); outer.translate(0, .5, 0); outer.scale(a, 16.5, b);
-  k.geo(outer, M.concrete, 0, 0, 0);
-  const field = new THREE.CircleGeometry(1, 64); field.rotateX(-PI / 2); field.scale(a * .74, 1, b * .74);
-  const fuv = field.attributes.uv; for (let i = 0; i < fuv.count; i++) fuv.setXY(i, (fuv.getX(i) - .5) * a * 1.5, (fuv.getY(i) - .5) * b * 1.5);
-  k.geo(field, M.lawn, 0, .08, 0, 0, { shadow: false });
-  k.plane(3.2, 20, M.dirt, 0, .1, 0, PI / 2, { metres: true });
-  const canopy = new THREE.CylinderGeometry(1.03, .82, 1, 48, 1, true, -PI * .35, PI * .7); canopy.translate(0, .5, 0); canopy.scale(a, 2, b);
-  k.geo(canopy, M.white, 0, 15.5, 0);
-  for (const [sx, sz] of [[-1, -1], [-1, 1], [1, -1], [1, 1]]) { const x = sx * a * .8, z = sz * b * .8; k.cyl(.4, .6, 38, 10, M.steel, x, 0, z); k.box(6, 3, .6, M.darkSteel, x, 36, z, Math.atan2(-z, -x) + PI / 2); k.box(5.4, 2.4, .2, M.lampOn, x - Math.sign(x) * .3, 36.3, z - Math.sign(z) * .3, Math.atan2(-z, -x) + PI / 2); }
-  k.sign('CRICKET STADIUM (PROPOSED)', 16, 2, 0, 12, b + .4, 0, { bg: '#1d5e3f' });
-};
-
-B.cinema = (k, L, W) => {
-  const M = k.M;
-  k.ground(M.parking, .03);
-  const bw = Math.min(L * .6, 60), bd = Math.min(W * .62, 40), bz = -W / 2 + 3 + bd / 2;
-  k.box(bw, 20, bd, M.darkConcrete, 0, 0, bz);
-  k.box(bw + .6, .6, bd + .6, M.purple, 0, 20, bz);
-  const front = new THREE.CylinderGeometry(bw * .3, bw * .3, 17, 32, 1, false, -PI / 2, PI); front.translate(0, 8.5, 0); front.scale(1, 1, .45);
-  k.geo(front, M.glass, 0, 0, bz + bd / 2);
-  k.sign('IMAX', 14, 4, 0, 13, bz + bd / 2 + bw * .3 * .45 + .2, 0, { bg: '#101820', fg: '#5ec8ff', border: '#5ec8ff' });
-  for (let x = -L / 2 + 5; x < L / 2 - 5; x += 2.6) if ((x * 7) % 3 > 1) k.car(x, W / 2 - 5, PI / 2);
-  for (let x = -L / 2 + 4; x < L / 2; x += 12) k.lamp(x, W / 2 - 1.2, PI, 'street');
-};
-
-B.multipurpose = (k, L, W, lm) => reserved(k, L, W, lm, 'MULTI-PURPOSE USES');
 
 B.grid = (k, L, W) => {
   const M = k.M;

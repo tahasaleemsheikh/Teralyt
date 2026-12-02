@@ -1038,19 +1038,17 @@ def write():
         ring = np.array(c["ring"])
         lon, lat = to_ll(ring[:, 0], ring[:, 1])
         rec = {"ring": [[round(float(a), 7), round(float(b), 7)] for a, b in zip(lon, lat)], "area_m2": c["area"], "colour": colour_class(c["rgb"]),
-               "rgb": c["rgb"], "rect": c["rect"], "px": [round(float(ring[:, 0].mean()), 1), round(float(ring[:, 1].mean()), 1)]}
+               "rgb": c["rgb"]}
         o = oc.get(str(k))
         if o:
             rec["number"] = o["no"]
-            rec["number_read"] = o["how"]
             rec["number_checked"] = o["checked"]
         out.append(rec)
     sites = []
     for c in data["sites"]:
         ring = np.array(c["ring"])
         lon, lat = to_ll(ring[:, 0], ring[:, 1])
-        sites.append({"ring": [[round(float(a), 7), round(float(b), 7)] for a, b in zip(lon, lat)], "area_m2": c["area"], "rgb": c["rgb"],
-                      "colour": colour_class(c["rgb"]), "px": [round(float(ring[:, 0].mean()), 1), round(float(ring[:, 1].mean()), 1)]})
+        sites.append({"ring": [[round(float(a), 7), round(float(b), 7)] for a, b in zip(lon, lat)], "area_m2": c["area"], "rgb": c["rgb"]})
     # drawn area of the plan (society land on the plan), registered
     drawn = np.asarray(Image.open(os.path.join(CACHE, "drawn_half.png"))) > 127
     drawn = ndi.binary_closing(drawn, iterations=6)
