@@ -4,7 +4,7 @@
 //   const s = Society3D(element, { onPick, onHover, onStatus, layer: 'cls' });
 //   await s.ready;  s.setLayer('stat');  s.select(120);  s.setTime('night');
 //
-// Reads the same data/*.geojson files as the CesiumJS view (src/map/map3d.js):
+// Reads the data/*.geojson files:
 // boundary, roads, road_surface, outer_roads, blocks (land parcels + lawns),
 // landmarks, plots and buildings (houses standing today). Coordinates are projected to local metres around the
 // society centre (x = east, z = -north, y = up).
@@ -37,7 +37,7 @@ export function Society3D(el, opts = {}) {
   opts = Object.assign({ dataUrl: 'data/', layer: 'cls', onPick: null, onHover: null, onStatus: null, audit: false }, opts);
   const cleanups = [];                 // run by api.dispose() when the page with the map is left
   let disposed = false;
-  const api = { plots: [], landmarks: [], layer: opts.layer || 'real', time: 'day', ground: 'plan', labels: true, selected: null };
+  const api = { plots: [], landmarks: [], layer: opts.layer || 'real', time: 'day', labels: true, selected: null };
   const status = (s, m) => { if (opts.onStatus) opts.onStatus(s, m); };
   const tick = () => new Promise(r => requestAnimationFrame(() => r()));
 
@@ -200,7 +200,6 @@ export function Society3D(el, opts = {}) {
   }
 
   // ---- state -------------------------------------------------------------------
-  const layers = { stylised: [], markings: null, satellite: null };
   const byId = new Map(), byNo = new Map(), lmById = new Map();
   const pickables = [];
   const trees = { round: [], cone: [], palm: [] }, lamps = { street: [], park: [] }, staticCars = [];
@@ -286,17 +285,17 @@ export function Society3D(el, opts = {}) {
     const isLandF = f => f.properties.layer === 'land';
     // countryside
     const farm = new THREE.Mesh(new THREE.PlaneGeometry(24000, 24000), new THREE.MeshStandardMaterial({ map: farmTexture(axisRad), roughness: 1 }));
-    farm.rotation.x = -PI / 2; farm.position.y = -.25; farm.receiveShadow = true; scene.add(farm); layers.stylised.push(farm);
+    farm.rotation.x = -PI / 2; farm.position.y = -.25; farm.receiveShadow = true; scene.add(farm);
     // society ground, road surfaces and parcels
-    layers.stylised.push(addMesh(flatGeom(boundary.features, .0), M.grass));
-    layers.stylised.push(addMesh(flatGeom(outer.features, Y.road - .01), M.asphalt));
-    layers.stylised.push(addMesh(flatGeom(surface.features, Y.road, f => f.properties.kind !== 'verge'), M.asphalt));
-    layers.stylised.push(addMesh(flatGeom(surface.features, Y.verge, f => f.properties.kind === 'verge'), M.verge));
+    addMesh(flatGeom(boundary.features, .0), M.grass);
+    addMesh(flatGeom(outer.features, Y.road - .01), M.asphalt);
+    addMesh(flatGeom(surface.features, Y.road, f => f.properties.kind !== 'verge'), M.asphalt);
+    addMesh(flatGeom(surface.features, Y.verge, f => f.properties.kind === 'verge'), M.verge);
     onAsphalt = asphaltIndex([...outer.features, ...surface.features.filter(f => f.properties.kind !== 'verge')]);
     // society land that the official block maps leave blank: bare ground with dry scrub, as on site
-    layers.stylised.push(addMesh(flatGeom(land.features, Y.lawn + .003, f => f.properties.layer === 'open'), M.scrub));
+    addMesh(flatGeom(land.features, Y.lawn + .003, f => f.properties.layer === 'open'), M.scrub);
     // green open space: every piece of land that is not road, plot or facility
-    layers.stylised.push(addMesh(flatGeom(land.features, Y.lawn + .006, f => f.properties.layer === 'green'), M.lawn));
+    addMesh(flatGeom(land.features, Y.lawn + .006, f => f.properties.layer === 'green'), M.lawn);
     { const r = rng(404);
       for (const f of land.features) if (f.properties.layer === 'green' && f.properties.area_m2 > 60) for (const rings of polysOf(f.geometry)) {
         const ring = ringPlan(rings[0]); let minx = Infinity, maxx = -Infinity, miny = Infinity, maxy = -Infinity;
@@ -306,7 +305,7 @@ export function Society3D(el, opts = {}) {
     // painted kerbs around medians, roundabout islands and boulevard strips
     { const rings = [];
       for (const f of land.features) if (isLandF(f) && ['median', 'island', 'strip'].includes(f.properties.kind)) for (const pr of polysOf(f.geometry)) for (const rg of pr) rings.push(ringPlan(rg));
-      layers.stylised.push(addMesh(kerbGeometry(rings, Y.road, .3, .32), M.kerb, { cast: false }));
+      addMesh(kerbGeometry(rings, Y.road, .3, .32), M.kerb, { cast: false });
       for (const f of land.features) {
         const pr = f.properties; if (pr.use !== 'centre median' || !pr.axis) continue;
         const wide = (pr.width_m || 1.6) >= 3;
@@ -324,19 +323,19 @@ export function Society3D(el, opts = {}) {
       } }
 const isLand = isLandF, isInner = f => f.properties.layer === 'inner';
     const parcelLike = f => f.properties.kind === 'parcel' || f.properties.kind === 'greenbelt';
-    layers.stylised.push(addMesh(extrudeGeom(land.features, Y.road, Y.curb - Y.road, f => isLand(f) && parcelLike(f)), M.sidewalk));
-    layers.stylised.push(addMesh(flatGeom(land.features, Y.lawn, f => isInner(f) && f.properties.kind === 'parcel'), M.plotground));
-    layers.stylised.push(addMesh(extrudeGeom(land.features, Y.road, Y.curb - Y.road, f => isLand(f) && f.properties.kind === 'strip'), M.paving));
-    layers.stylised.push(addMesh(flatGeom(land.features, Y.lawn + .004, f => isInner(f) && f.properties.kind === 'greenbelt'), M.lawn));
+    addMesh(extrudeGeom(land.features, Y.road, Y.curb - Y.road, f => isLand(f) && parcelLike(f)), M.sidewalk);
+    addMesh(flatGeom(land.features, Y.lawn, f => isInner(f) && f.properties.kind === 'parcel'), M.plotground);
+    addMesh(extrudeGeom(land.features, Y.road, Y.curb - Y.road, f => isLand(f) && f.properties.kind === 'strip'), M.paving);
+    addMesh(flatGeom(land.features, Y.lawn + .004, f => isInner(f) && f.properties.kind === 'greenbelt'), M.lawn);
     for (const f of land.features) if (isInner(f) && f.properties.kind === 'greenbelt') for (const rings of polysOf(f.geometry)) {
       const r = ringPlan(rings[0]); let minx = Infinity, maxx = -Infinity, miny = Infinity, maxy = -Infinity;
       for (const [x, y] of r) { minx = Math.min(minx, x); maxx = Math.max(maxx, x); miny = Math.min(miny, y); maxy = Math.max(maxy, y); }
       for (let x = minx + 4; x < maxx; x += 9) for (let y = miny + 4; y < maxy; y += 9) if (pipPlan(x, y, r)) trees[(Math.round(x + y) % 3) ? 'round' : 'cone'].push([x, Y.lawn, -y, .9]);
     }
     buildNala(water.features);
-    layers.stylised.push(addMesh(extrudeGeom(land.features, Y.road, Y.median - Y.road, f => isLand(f) && f.properties.kind === 'median'), M.concrete, { cast: true }));
-    layers.stylised.push(addMesh(flatGeom(land.features, Y.median + .005, f => isLand(f) && f.properties.kind === 'median'), M.lawn));
-    layers.stylised.push(addMesh(flatGeom(boundary.features, -.12), M.dirt));
+    addMesh(extrudeGeom(land.features, Y.road, Y.median - Y.road, f => isLand(f) && f.properties.kind === 'median'), M.concrete, { cast: true });
+    addMesh(flatGeom(land.features, Y.median + .005, f => isLand(f) && f.properties.kind === 'median'), M.lawn);
+    addMesh(flatGeom(boundary.features, -.12), M.dirt);
     // lane markings, street lights, street trees
     buildStreetscape(roads.features);
 
@@ -404,7 +403,6 @@ const isLand = isLandF, isInner = f => f.properties.layer === 'inner';
       _group: { rotation: { y: 0 } }, _top: 2, _L: 160, _W: 30, _center: mid ? W3(...P(...mid), 0) : new THREE.Vector3() };
     lmById.set(id, info); api.landmarks.push(info);
     for (const m of [wall, wat, bed, rails]) if (m) { m.userData.lm = id; pickables.push(m); }
-    layers.stylised.push(bank, wall, bed, wat, rails);
     api.nala = line ? line.geometry.coordinates.map(c => P(c[0], c[1])) : null;
   }
 
@@ -540,8 +538,7 @@ const isLand = isLandF, isInner = f => f.properties.layer === 'inner';
       for (let j = 0; j < 6; j++) nor.set([0, 1, 0], i * 18 + j * 3);
     });
     const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); g.setAttribute('normal', new THREE.BufferAttribute(nor, 3)); g.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
-    layers.markings = addMesh(g, new THREE.MeshStandardMaterial({ color: '#ecebe4', roughness: .7 }));
-    layers.stylised.push(layers.markings);
+    addMesh(g, new THREE.MeshStandardMaterial({ color: '#ecebe4', roughness: .7 }));
   }
 
   // ---- landmarks ------------------------------------------------------------------
@@ -1408,72 +1405,6 @@ const isLand = isLandF, isInner = f => f.properties.layer === 'inner';
     if (bloom) bloom.enabled = night;
     setSkyLight(night, eve);
   }
-  // ---- streamed satellite ground (Esri World Imagery, quadtree level of detail) -----------
-  const TILE_URL = (z, x, y) => `https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/${z}/${y}/${x}`;
-  const tileGroup = new THREE.Group(); tileGroup.visible = false; scene.add(tileGroup);
-  const tileUnder = new THREE.Mesh(new THREE.PlaneGeometry(40000, 40000), new THREE.MeshLambertMaterial({ color: '#77735c' }));
-  tileUnder.rotation.x = -PI / 2; tileUnder.position.y = -.4; tileUnder.receiveShadow = true; tileGroup.add(tileUnder);
-  const tiles = new Map(); let tileLoads = 0, tileTick = 0;
-  const tileGeo = new THREE.PlaneGeometry(1, 1); tileGeo.rotateX(-PI / 2);
-  const _fr = new THREE.Frustum(), _pm = new THREE.Matrix4();
-  const t2lon = (x, z) => x / 2 ** z * 360 - 180, t2lat = (y, z) => Math.atan(Math.sinh(PI * (1 - 2 * y / 2 ** z))) * 180 / PI;
-  function tileRect(z, x, y) { const [e0, n1] = P(t2lon(x, z), t2lat(y, z)), [e1, n0] = P(t2lon(x + 1, z), t2lat(y + 1, z)); return [e0, n0, e1, n1]; }
-  function getTile(z, x, y) {
-    const key = z + '/' + x + '/' + y; let t = tiles.get(key);
-    if (t) return t;
-    const [e0, n0, e1, n1] = tileRect(z, x, y);
-    const mat = new THREE.MeshLambertMaterial({ color: '#c8c8c8', polygonOffset: true, polygonOffsetFactor: -z, polygonOffsetUnits: -z * 2 });
-    const mesh = new THREE.Mesh(tileGeo, mat); mesh.scale.set(e1 - e0, 1, n1 - n0); mesh.position.set((e0 + e1) / 2, .02, -(n0 + n1) / 2);
-    mesh.receiveShadow = true; mesh.visible = false; mesh.renderOrder = -10 + z; tileGroup.add(mesh);
-    t = { key, z, x, y, mesh, loaded: false, loading: false, failed: false, used: 0, box: new THREE.Box3(new THREE.Vector3(e0, -1, -n1), new THREE.Vector3(e1, 40, -n0)) };
-    tiles.set(key, t); return t;
-  }
-  function loadTile(t) {
-    if (t.loading || t.loaded || t.failed || tileLoads >= 10) return;
-    t.loading = true; tileLoads++;
-    const im = new Image(); im.crossOrigin = 'anonymous';
-    im.onload = () => { const tex = new THREE.Texture(im); tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 8; tex.needsUpdate = true; t.mesh.material.map = tex; t.mesh.material.needsUpdate = true; t.loaded = true; t.loading = false; tileLoads--; };
-    im.onerror = () => { t.failed = true; t.loading = false; tileLoads--; };
-    im.src = TILE_URL(t.z, t.x, t.y);
-  }
-  function updateTiles() {
-    _pm.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse); _fr.setFromProjectionMatrix(_pm);
-    const want = [], cam = camera.position;
-    const z0 = 13, cLon = LON0, cLat = LAT0, n0 = 2 ** z0;
-    const cx = Math.floor((cLon + 180) / 360 * n0), cy = Math.floor((1 - Math.log(Math.tan(cLat * PI / 180) + 1 / Math.cos(cLat * PI / 180)) / PI) / 2 * n0);
-    const visit = (z, x, y) => {
-      const t = getTile(z, x, y);
-      if (!_fr.intersectsBox(t.box)) return;
-      const [e0, n0_, e1, n1] = tileRect(z, x, y), size = e1 - e0;
-      const dx = Math.max(e0 - cam.x, 0, cam.x - e1), dz = Math.max(-n1 - cam.z, 0, cam.z + n0_), d = Math.hypot(dx, dz, cam.y);
-      if (z < 19 && size / Math.max(d, 1) > .5) { for (const [a, b] of [[0, 0], [1, 0], [0, 1], [1, 1]]) visit(z + 1, x * 2 + a, y * 2 + b); }
-      else want.push(t);
-    };
-    for (let i = -2; i <= 2; i++) for (let j = -2; j <= 2; j++) visit(z0, cx + i, cy + j);
-    const show = new Set(); tileTick++;
-    for (const t of want) {
-      t.used = tileTick;
-      if (t.loaded) { show.add(t); continue; }
-      loadTile(t);
-      let z = t.z, x = t.x, y = t.y;           // show the nearest loaded ancestor meanwhile
-      while (z > z0) { z--; x >>= 1; y >>= 1; const a = tiles.get(z + '/' + x + '/' + y); if (a && a.loaded) { a.used = tileTick; show.add(a); break; } if (a) loadTile(a); }
-    }
-    for (const t of tiles.values()) t.mesh.visible = show.has(t);
-    if (tiles.size > 420) {
-      const old = [...tiles.values()].filter(t => !show.has(t) && !t.loading).sort((a, b) => a.used - b.used).slice(0, tiles.size - 360);
-      for (const t of old) { if (t.mesh.material.map) t.mesh.material.map.dispose(); t.mesh.material.dispose(); tileGroup.remove(t.mesh); tiles.delete(t.key); }
-    }
-  }
-  function setGround(kind) {
-    api.ground = kind === 'satellite' ? 'satellite' : 'plan';
-    const sat = api.ground === 'satellite';
-    for (const o of layers.stylised) if (o) o.visible = !sat;
-    tileGroup.visible = sat;
-    if (sat) updateTiles();
-    plotMesh.material.transparent = sat; plotMesh.material.opacity = sat ? .36 : 1; plotMesh.material.depthWrite = !sat; plotMesh.material.needsUpdate = true;
-    plotLines.material.color.set(sat ? '#fff6dc' : '#3d3024'); plotLines.material.opacity = sat ? .75 : .45;
-    return Promise.resolve(api.ground);
-  }
   function setLayer(layer) { if (!COLORS[layer] || !plotGeom) { api.layer = layer; return; } api.layer = layer; recolor(); }
   function setFilter(f) {
     api.filter = Object.assign({}, api.filter, f);
@@ -1567,7 +1498,7 @@ const isLand = isLandF, isInner = f => f.properties.layer === 'inner';
     if (composer) { composer.setSize(w, h); bloom.setSize(w, h); }
   }
   const resizeObs = new ResizeObserver(resize); resizeObs.observe(el); resize(); cleanups.push(() => resizeObs.disconnect());
-  let last = performance.now(), lastMini = 0, shadowD = 0, lastTiles = 0;
+  let last = performance.now(), lastMini = 0, shadowD = 0;
   // graphics quality. 'auto': ambient occlusion goes on once the device draws a frame in under 20 ms without it
   // (measured for 2.5 s after loading) and off again if frames then take over 34 ms. 'high': on, and details drawn
   // further out. 'medium': off, details at the normal distance. 'fast': off, details only close by. Weak devices (lowEnd) never switch it on by themselves.
@@ -1589,7 +1520,6 @@ const isLand = isLandF, isInner = f => f.properties.layer === 'inner';
     stepFlight(now);
     controls.update();
     sky.position.copy(camera.position); stars.position.copy(camera.position); physSky.position.copy(camera.position);
-    if (tileGroup.visible && now - lastTiles > 250) { lastTiles = now; updateTiles(); }
     if (M.water.normalMap) { M.water.normalMap.offset.x += dt * .018; M.water.normalMap.offset.y += dt * .011; }
     if (M.nalaWater.normalMap) { M.nalaWater.normalMap.offset.x += dt * .03; }
     M.waterTime.value = now / 1000; fountainTime.value = now / 1000;
@@ -1614,7 +1544,7 @@ const isLand = isLandF, isInner = f => f.properties.layer === 'inner';
   requestAnimationFrame(loop);
 
   Object.assign(api, {
-    setLayer, setTime, setGround, setFilter, blockStats, select, selectLandmark, reset, flyToBlock, search, flyTo: (e, n, dist, polar, az, dur) => flyTo(new THREE.Vector3(e, 0, -n), dist, polar, az, dur),
+    setLayer, setTime, setFilter, blockStats, select, selectLandmark, reset, flyToBlock, search, flyTo: (e, n, dist, polar, az, dur) => flyTo(new THREE.Vector3(e, 0, -n), dist, polar, az, dur),
     zoomIn: () => zoomBy(1.7), zoomOut: () => zoomBy(1 / 1.7),
     rendered: () => built && frames > 3, requestRender: () => {}, resize, dispose, setPlotStatus, intro
   });
