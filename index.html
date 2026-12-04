@@ -1,18 +1,24 @@
 <!doctype html>
+<!--
+  index.html: the single page of the site. Sets the title and icon, loads the animated
+  background (public/bg.js) and the React app (src/main.jsx), which draws every page inside #root.
+-->
 <html lang="en">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<meta name="theme-color" content="#14100c">
-<meta name="description" content="Terralyt: satellite evidence, a 3D map and honest 5-year forecasts for housing societies in Pakistan. Pilot: FDA City, Faisalabad.">
-<link rel="icon" href="./favicon.png">
-<title>Terralyt · Geospatial Intelligence for Housing Societies</title>
-
-<script src="./bg.js"></script>
-</head>
-<body>
-<div id="root"></div>
-<noscript>Terralyt needs JavaScript.</noscript>
-<script type="module" src="/src/main.jsx"></script>
-</body>
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
+    <meta name="theme-color" content="#14100c" />
+    <meta
+      name="description"
+      content="Terralyt: satellite evidence, a 3D map and honest 5-year forecasts for housing societies in Pakistan. Pilot: FDA City, Faisalabad."
+    />
+    <link rel="icon" href="./favicon.png" />
+    <title>Terralyt · Geospatial Intelligence for Housing Societies</title>
+    <script src="./bg.js"></script>
+  </head>
+  <body>
+    <div id="root"></div>
+    <noscript>Terralyt needs JavaScript.</noscript>
+    <script type="module" src="/src/main.jsx"></script>
+  </body>
 </html>
