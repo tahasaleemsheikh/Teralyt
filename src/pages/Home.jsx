@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Logo, Badge, Footer, useTitle, fmtNum } from '../components/ui.jsx';
 import SearchBox from '../components/SearchBox.jsx';
-import TrendChart, { INDICATORS, SAMPLE, project } from '../components/TrendChart.jsx';
+import TrendChart, { INDICATORS, sampleSeries, project } from '../components/TrendChart.jsx';
 import { BASE, loadPlots, loadLandmarks } from '../lib/data.js';
 import { useSession, logout, HOME } from '../lib/auth.js';
 import { statusOf, statusSource } from '../lib/records.js';
@@ -44,7 +44,7 @@ export default function Home() {
   useEffect(() => { const t = setInterval(() => setCi(i => i + 1), 3600); return () => clearInterval(t); }, []);
   const p = picks.length ? picks[ci % picks.length] : null;
   const built = db ? db.list.filter(x => x.built).length : 0;
-  const I = INDICATORS[ind], h = SAMPLE[I.key], pr = project(h);
+  const I = INDICATORS[ind], h = sampleSeries(I.key, db ? { plots: db.list.length, houses: built } : undefined), pr = project(h);
   const SECTIONS = [['hero', 'Home'], ['features', 'Features'], ['search', 'Search'], ['forecast', 'Forecast'], ['map3d', '3D Map'], ['start', 'Get started']];
   return (
     <div ref={root}>
@@ -94,11 +94,11 @@ export default function Home() {
             <div className="kv"><span>Sale status</span><Badge t={statusOf(p)} /></div><div className="kv"><span>Building</span><b>{p.built ? 'House standing today' : 'Vacant'}</b></div><div className="kv"><span>Source</span><b>{so.source}</b></div><div className="kv"><span>Coordinates</span><b>{p.lat.toFixed(5)}, {p.lon.toFixed(5)}</b></div>
             <p style={{ margin: '14px 0 0' }}><Link className="btn" to={'/plot/' + p.id}>Open plot details</Link></p></div>); })() : <p className="mut">Loading plots…</p>}</div></div></div></section>
 
-      <section className="sc" id="forecast"><div className="two"><div><span className="tag rv"><i />Trends &amp; forecast</span><h2 className="rv" style={{ '--i': 1 }}>See where it has been, and where it may go</h2><p className="lead rv" style={{ '--i': 2 }}>Satellite history since 2019 and a 5-year projection. Every forecast is a model estimate with an uncertainty range, never a guarantee.</p>
+      <section className="sc" id="forecast"><div className="two"><div><span className="tag rv"><i />Trends &amp; forecast</span><h2 className="rv" style={{ '--i': 1 }}>See where it has been, and where it may go</h2><p className="lead rv" style={{ '--i': 2 }}>Population, price per marla and development class since 2019, for the whole society, each block and each plot, with a 5-year projection. Every forecast is a model estimate with an uncertainty range, never a guarantee.</p>
         <div className="tools rv" style={{ '--i': 3 }}>{INDICATORS.map((x, i) => <button key={x.key} className={'btn ' + (i === ind ? 'act' : 'o')} onClick={() => setInd(i)}>{x.label}</button>)}</div>
-        <div className="fst rv" style={{ '--i': 4 }}><div><b>{I.fmt(h[6])}</b><span>Observed 2025</span></div><div><b>{I.fmt(pr.f[4])}</b><span>Estimate 2030</span></div><div><b>± {ind ? (pr.sp * 5).toFixed(2) : Math.round(pr.sp * 5) + ' pts'}</b><span>Uncertainty</span></div></div>
-        <p className="mut sample rv" style={{ '--i': 5 }}>Sample values: the development model is not connected yet.</p></div>
-        <div className="card rv" style={{ '--i': 3 }}><div className="fcw" key={ind}>{seen.forecast && <TrendChart series={h} fmt={I.fmt} />}</div></div></div></section>
+        <div className="fst rv" style={{ '--i': 4 }}><div><b>{I.fmt(h[6])}</b><span>Observed 2025</span></div><div><b>{I.fmt(pr.f[4])}</b><span>Estimate 2030</span></div><div><b>± {I.delta(pr.sp * 5)}</b><span>Uncertainty</span></div></div>
+        <p className="mut sample rv" style={{ '--i': 5 }}>Sample values: the prediction model is not trained yet.</p></div>
+        <div className="card rv" style={{ '--i': 3 }}><div className="fcw" key={ind}>{seen.forecast && <TrendChart series={h} fmt={I.fmt} bands={I.bands} range={I.range} />}</div></div></div></section>
 
       <section className="sc" id="map3d"><div className="two3"><div><span className="tag rv"><i />3D map</span><h2 className="rv" style={{ '--i': 1 }}>Walk the society in 3D</h2><p className="lead rv" style={{ '--i': 2 }}>Every plot of the FDA City plan, the houses standing today, parks, mosques and schools. Drag to turn, scroll to zoom, click a plot.</p>
         <div className="tools rv" style={{ '--i': 3 }}>{LAYERS.map(([k, t]) => <button key={k} className={'btn ' + (k === layer ? 'act' : 'o')} onClick={() => setLayer(k)}>{t}</button>)}</div>
