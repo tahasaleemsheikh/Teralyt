@@ -6,6 +6,7 @@
 Opens the 3D map in headless Chrome (software rendering is slow: about 2 minutes), hides the map controls, flies to a
 view over Block A and the main boulevard and saves each view as a JPEG. Needs `pip install playwright pillow`.
 """
+
 import io, os, sys, time
 from PIL import Image
 from playwright.sync_api import sync_playwright
@@ -24,22 +25,38 @@ VIEWS = [  # file, layer, lon, lat, distance, polar, azimuth, size
 
 
 def main():
+    """Open the built map in headless Chrome and save each preview picture to public/img/."""
     os.makedirs(OUT, exist_ok=True)
     with sync_playwright() as p:
-        b = p.chromium.launch(channel='chrome', args=['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'])
+        b = p.chromium.launch(
+            channel='chrome',
+            args=[
+                '--use-gl=angle',
+                '--use-angle=swiftshader',
+                '--enable-unsafe-swiftshader',
+                '--ignore-gpu-blocklist',
+            ],
+        )
         pg = b.new_page(viewport={'width': 1200, 'height': 900})
         pg.goto(URL + '#/map?quality=fast', wait_until='domcontentloaded')
         t0 = time.time()
-        while time.time() - t0 < 300 and not pg.evaluate('!!(window.__map && window.__map.rendered && window.__map.rendered())'):
+        while time.time() - t0 < 300 and not pg.evaluate(
+            '!!(window.__map && window.__map.rendered && window.__map.rendered())'
+        ):
             time.sleep(1)
-        pg.mouse.move(600, 400); pg.keyboard.press('f'); time.sleep(3)
+        pg.mouse.move(600, 400)
+        pg.keyboard.press('f')
+        time.sleep(3)
         pg.add_style_tag(content=HIDE)
         for name, layer, lon, lat, dist, polar, az, size in VIEWS:
             pg.evaluate(f"window.__map.setLayer('{layer}')")
-            pg.set_viewport_size({'width': size[0], 'height': size[1]}); time.sleep(1.5)
-            pg.evaluate(CAM, [lon, lat, dist, polar, az]); time.sleep(6)
+            pg.set_viewport_size({'width': size[0], 'height': size[1]})
+            time.sleep(1.5)
+            pg.evaluate(CAM, [lon, lat, dist, polar, az])
+            time.sleep(6)
             im = Image.open(io.BytesIO(pg.screenshot())).convert('RGB')
-            path = os.path.join(OUT, name + '.jpg'); im.save(path, quality=82, optimize=True, progressive=True)
+            path = os.path.join(OUT, name + '.jpg')
+            im.save(path, quality=82, optimize=True, progressive=True)
             print(name, im.size, os.path.getsize(path) // 1024, 'KB', flush=True)
         b.close()
 
