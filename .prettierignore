@@ -1,0 +1,7 @@
+dist/
+node_modules/
+data/
+tools/source/
+public/tex/
+package-lock.json
+*.md
