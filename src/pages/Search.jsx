@@ -10,7 +10,16 @@ import { Link, useSearchParams } from 'react-router-dom';
 import AppShell from '../components/AppShell.jsx';
 import SearchBox from '../components/SearchBox.jsx';
 import { Badge, Spinner, ErrorBox, useAsync, useTitle, Pager, fmtNum } from '../components/ui.jsx';
-import { loadPlots, loadLandmarks, search, BLOCKS, SIZES, STATUSES } from '../lib/data.js';
+import {
+  loadPlots,
+  loadLandmarks,
+  loadShapes,
+  parseCoords,
+  search,
+  BLOCKS,
+  SIZES,
+  STATUSES
+} from '../lib/data.js';
 import { statusOf, useStatusOverrides, addRecent } from '../lib/records.js';
 
 const PER = 25;
@@ -31,6 +40,9 @@ export default function Search() {
       sort: q.get('sort') || ''
     };
   const page = +(q.get('page') || 0);
+  // plot outlines, loaded only for a coordinate search, so the point can be placed inside its plot
+  const isCoord = !!(parseCoords(text) && !parseCoords(text).error);
+  const [shapes] = useAsync(() => (isCoord ? loadShapes() : Promise.resolve(null)), [isCoord]);
   /** Change one search or filter value in the address (back to page 1). */
   const setP = (k, v) => {
     const n = new URLSearchParams(q);
@@ -44,7 +56,7 @@ export default function Search() {
     if (!data) return null;
     const [db, lms] = data;
     const r = text
-      ? search(db, lms, text, 5000)
+      ? search(db, lms, text, 5000, shapes)
       : { kind: 'filter', items: db.list.map(p => ({ type: 'plot', plot: p })) };
     /** Whether a result passes the chosen filters. */
     const keep = it =>
@@ -66,12 +78,12 @@ export default function Search() {
         (a, b) => a.plot.blk.localeCompare(b.plot.blk) || (a.plot.num || 0) - (b.plot.num || 0)
       );
     return {
-      kind: r.kind,
+      ...r,
       plots,
       others,
       filtered: !!(f.blk || f.size || f.status || f.built || f.dev)
     };
-  }, [data, text, f.blk, f.size, f.status, f.built, f.dev, f.sort, ov]);
+  }, [data, shapes, text, f.blk, f.size, f.status, f.built, f.dev, f.sort, ov]);
 
   const pages = res ? Math.ceil(res.plots.length / PER) : 0;
   /** A labelled drop-down for one filter. */
@@ -99,7 +111,7 @@ export default function Search() {
       <h1>Search FDA City</h1>
       <p className="mut">
         Find a plot by its number (A-14, B 205), a whole block, a facility (mosque, school, park) or
-        coordinates (31.5150, 73.0720). Filter to narrow the list.
+        coordinates (31.5150, 73.0720 or 31.5150 N, 73.0720 E). Filter to narrow the list.
       </p>
       <div className="card">
         <SearchBox
@@ -148,14 +160,18 @@ export default function Search() {
       {!data && !err && <Spinner text="Loading 13,000 plots…" />}
       {res && (
         <>
-          {res.kind === 'invalid' && (
-            <div className="note">
-              Invalid coordinates. Use latitude, longitude, for example 31.5150, 73.0720.
-            </div>
+          {(res.kind === 'invalid' || res.kind === 'outside') && (
+            <div className="note err">{res.error}</div>
           )}
-          {res.kind === 'coords' && !res.plots.length && (
+          {res.kind === 'coords' && (
             <div className="note">
-              No plot within 400 m of these coordinates. FDA City lies around 31.52 N, 73.08 E.
+              {res.exact
+                ? `${res.lat.toFixed(6)} N, ${res.lon.toFixed(6)} E is inside plot ${res.items[0].plot.no}.`
+                : res.loading
+                  ? 'Loading plot outlines…'
+                  : res.lm
+                    ? `${res.lat.toFixed(6)} N, ${res.lon.toFixed(6)} E is in ${res.lm.name}, not on a plot.`
+                    : `${res.lat.toFixed(6)} N, ${res.lon.toFixed(6)} E is not inside any plot (it is on a road or open land).`}
             </div>
           )}
           {res.others.length > 0 && (
@@ -203,7 +219,9 @@ export default function Search() {
               <p className="mut" style={{ marginTop: 0 }}>
                 {res.plots.length
                   ? `${fmtNum(res.plots.length)} plot${res.plots.length > 1 ? 's' : ''}`
-                  : text
+                  : res.kind === 'invalid' || res.kind === 'outside' || res.kind === 'coords'
+                    ? 'No plot at this point.'
+                    : text
                     ? 'No plot found. Check the spelling or try a nearby plot number.'
                     : 'No plot matches these filters.'}
               </p>
@@ -242,7 +260,9 @@ export default function Search() {
                           <td>
                             <Badge t={p.dev} />
                           </td>
-                          {res.kind === 'coords' && <td>{Math.round(dist)} m</td>}
+                          {res.kind === 'coords' && (
+                            <td>{dist === 0 ? 'Inside' : Math.round(dist) + ' m'}</td>
+                          )}
                           <td className="acts">
                             <Link to={'/plot/' + p.id}>Details</Link> ·{' '}
                             <Link to={'/map?id=' + p.id}>3D map</Link>

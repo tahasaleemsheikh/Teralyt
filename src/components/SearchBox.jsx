@@ -6,7 +6,7 @@
  */
 import { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { loadPlots, loadLandmarks, search } from '../lib/data.js';
+import { loadPlots, loadLandmarks, loadShapes, parseCoords, search } from '../lib/data.js';
 import { addRecent, useRecent, statusOf } from '../lib/records.js';
 
 /** where a search result leads */
@@ -22,7 +22,7 @@ export function resultText(it) {
     const p = it.plot;
     return [
       p.no,
-      `Block ${p.blk} · ${p.size} · ${p.built ? 'built' : 'vacant'} · ${statusOf(p)}${it.dist != null ? ' · ' + Math.round(it.dist) + ' m away' : ''}`
+      `Block ${p.blk} · ${p.size} · ${p.built ? 'built' : 'vacant'} · ${statusOf(p)}${it.inside ? ' · the point is on this plot' : it.dist != null ? ' · ' + Math.round(it.dist) + ' m away' : ''}`
     ];
   }
   if (it.type === 'landmark')
@@ -51,6 +51,12 @@ export default function SearchBox({
     [lms, setLms] = useState(null),
     [err, setErr] = useState(null);
   const recent = useRecent();
+  const [shapes, setShapes] = useState(null);
+  const isCoord = !!(parseCoords(q) && !parseCoords(q).error);
+  useEffect(() => {
+    // plot outlines are loaded only once coordinates are typed
+    if (isCoord && !shapes) loadShapes().then(setShapes, () => {});
+  }, [isCoord, shapes]);
   /** Load the plots and facilities the first time the box is used. */
   const load = () => {
     if (!db && !err)
@@ -81,14 +87,20 @@ export default function SearchBox({
       .slice(0, 5)
       .map(t => ({ type: 'query', q: t }));
   } else if (db) {
-    const r = search(db, lms, q, 8);
+    const r = search(db, lms, q, 8, shapes);
     head =
-      r.kind === 'invalid'
-        ? 'Coordinates need latitude, longitude (for example 31.5150, 73.0720)'
-        : r.items.length
-          ? r.kind === 'coords'
-            ? 'Nearest plots'
-            : 'Results'
+      r.kind === 'invalid' || r.kind === 'outside'
+        ? r.error
+        : r.kind === 'coords'
+          ? r.exact
+            ? 'Plot at these coordinates'
+            : r.loading
+              ? 'Loading plot outlines…'
+              : r.lm
+                ? 'In ' + r.lm.name + ', not on a plot'
+                : 'No plot at this point (road or open land)'
+          : r.items.length
+            ? 'Results'
           : 'No result found. Check the spelling or try a nearby plot number.';
     items = r.items;
   } else head = err ? 'Search is not available (data did not load).' : 'Loading plots…';

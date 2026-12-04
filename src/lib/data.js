@@ -72,6 +72,24 @@ export function loadPlots() {
 
 /** Plot outlines of one block (for the drawn plot map). */
 export const loadOutlines = blk => getJSON('outlines/' + blk + '.json');
+
+let shapesP = null;
+/** Outlines of every plot in the society, as a Map of plot id (text) -> [[lon, lat], ...]; for coordinate search. */
+export function loadShapes() {
+  if (!shapesP) {
+    shapesP = Promise.all(BLOCKS.map(loadOutlines))
+      .then(all => {
+        const m = new Map();
+        for (const o of all) for (const k in o) m.set(String(k), o[k]);
+        return m;
+      })
+      .catch(e => {
+        shapesP = null;
+        throw e;
+      });
+  }
+  return shapesP;
+}
 /** Street centre lines (for the drawn plot map). */
 export const loadRoads = () => getJSON('roads.geojson');
 
@@ -128,6 +146,13 @@ function centre(g) {
   }
   return [x / ring.length, y / ring.length];
 }
+/** Outer rings of a Polygon or MultiPolygon (empty for other geometries). */
+function outerRings(g) {
+  if (!g) return [];
+  if (g.type === 'Polygon') return [g.coordinates[0]];
+  if (g.type === 'MultiPolygon') return g.coordinates.map(p => p[0]);
+  return [];
+}
 let lmP = null;
 /** Load the facilities on the official map once: { id, name, kind, label, block, kanal, proposed, lon, lat } (ones outside the society are dropped). */
 export function loadLandmarks() {
@@ -148,7 +173,8 @@ export function loadLandmarks() {
               kanal: p.area_kanal,
               proposed: !!p.proposed,
               lon: c[0],
-              lat: c[1]
+              lat: c[1],
+              rings: outerRings(f.geometry)
             };
           })
           .filter(l => l.lon)
@@ -169,34 +195,201 @@ export function distM(lat1, lon1, lat2, lon2) {
   return Math.hypot(dx, dy);
 }
 
-// "lat, lon" typed into a search box
-const COORD = /^\s*(-?\d{1,2}(?:\.\d+)?)\s*[, ]\s*(-?\d{1,3}(?:\.\d+)?)\s*$/;
+const COORD_HELP = 'Use latitude, longitude, for example 31.5150, 73.0720 or 31.5150 N, 73.0720 E.';
+
 /**
- * Search plots, facilities and blocks. Plot numbers match in any spelling (B-12, b12, B 12); a bare number matches the
- * number printed on the plan in every block; "lat, lon" finds the nearest plots.
- * Returns { kind: 'coords'|'text'|'invalid'|'empty', items: [{ type: 'plot'|'landmark'|'block'|'society', ... }] }
+ * Read coordinates typed into a search box. Accepts decimal degrees ("31.515, 73.072", "31.515 73.072"),
+ * directions before or after the number in either order ("31.515 N, 73.072 E", "N 31.515 E 73.072",
+ * "73.072 E 31.515 N", "31.515° North, 73.072° East") and degrees, minutes, seconds (31°30'54"N 73°4'19"E).
+ * Returns null when the text is not coordinates (a plot number such as "E 12"), { error } when it looks like
+ * coordinates but cannot be read, otherwise { lat, lon }.
  */
-export function search(db, lms, q, limit = 60) {
-  q = String(q || '').trim();
-  if (!q) return { kind: 'empty', items: [] };
-  const m = q.match(COORD);
-  if (m) {
-    const lat = +m[1],
-      lon = +m[2];
-    if (Math.abs(lat) > 90 || Math.abs(lon) > 180) return { kind: 'invalid', items: [] };
-    const near = db.list
-      .map(p => ({ p, d: distM(lat, lon, p.lat, p.lon) }))
-      .filter(x => x.d < 400)
-      .sort((a, b) => a.d - b.d)
-      .slice(0, limit);
+export function parseCoords(q) {
+  // a pasted Google Maps link: the pin (!3d lat !4d lon), else ?q= / ?query= / ?ll=, else the view centre (@lat,lon)
+  const url = String(q || '');
+  if (/^\s*https?:\/\/|maps\.app\.goo\.gl|google\.[a-z.]+\/maps/i.test(url)) {
+    const m =
+      url.match(/!3d(-?\d+\.\d+)!4d(-?\d+\.\d+)/) ||
+      url.match(/[?&](?:q|query|ll|destination)=(-?\d+\.\d+)(?:,|%2C)\s*(-?\d+\.\d+)/i) ||
+      url.match(/@(-?\d+\.\d+),(-?\d+\.\d+)/);
+    if (m) return { lat: +m[1], lon: +m[2] };
     return {
-      kind: 'coords',
-      lat,
-      lon,
-      items: near.map(x => ({ type: 'plot', plot: x.p, dist: x.d }))
+      error:
+        'This link has no coordinates in it (short maps.app.goo.gl links do not). In Google Maps, right-click the place and click the coordinates to copy them.'
     };
   }
-  if (/^\d+[.,]\d*\s*,/.test(q) || /^-?\d+\.\d+$/.test(q)) return { kind: 'invalid', items: [] };
+  let s = String(q || '')
+    .toUpperCase()
+    .replace(/[′’‘`´]/g, "'")
+    .replace(/[″“”]|''/g, '"')
+    .replace(/[º˚]/g, '°')
+    .replace(/\bDEG(REES?)?\b/g, '°')
+    .replace(/\bNORTH\b/g, 'N')
+    .replace(/\bSOUTH\b/g, 'S')
+    .replace(/\bEAST\b/g, 'E')
+    .replace(/\bWEST\b/g, 'W')
+    .replace(/\b(LATITUDE|LONGITUDE|LAT|LONG|LON|LNG)\b\s*[:=]?/g, ' ')
+    .trim();
+  if (!s || /[^\d\s.,;°'"+\-NSEW]/.test(s)) return null;
+  const nums = s.match(/\d+(?:\.\d+)?/g) || [];
+  if (nums.length < 2) {
+    // one decimal number or a degree sign: the start of coordinates; anything else (E 12) is a plot number
+    return /^[+-]?\d+\.\d*$|°/.test(s) ? { error: COORD_HELP } : null;
+  }
+  const toks = s.match(/[NSEW]|[+-]?\d+(?:\.\d+)?|[°'"]|[,;]/g) || [];
+  if (toks.join('') !== s.replace(/\s+/g, '')) return { error: COORD_HELP };
+
+  // group the tokens into two values: [direction] [sign] degrees [° minutes ' [seconds "]] [direction]
+  const comps = [];
+  let c = null;
+  const done = () => {
+    if (c && c.vals.length) comps.push(c);
+    c = null;
+  };
+  const fresh = () => (c = c || { dir: '', sign: 1, vals: [], units: [] });
+  for (const t of toks) {
+    if (t === ',' || t === ';') done();
+    else if (/^[NSEW]$/.test(t)) {
+      if (c && c.vals.length) {
+        if (c.dir) {
+          // "N 31.5 E 73.0": the value already has its direction, so this one leads the next value
+          done();
+          fresh().dir = t;
+        } else {
+          c.dir = t;
+          done();
+        }
+      } else {
+        if (c && c.dir) return { error: COORD_HELP };
+        fresh().dir = t;
+      }
+    } else if (/^[°'"]$/.test(t)) {
+      const want = ['°', "'", '"'][c ? c.vals.length - 1 : -1];
+      if (!c || !c.vals.length || c.units.length !== c.vals.length - 1 || t !== want)
+        return { error: 'Write degrees, minutes and seconds like 31°30\'54"N 73°4\'19"E.' };
+      c.units.push(t);
+    } else {
+      // a number continues the current value only after a ° or ' mark (31°30'54"); otherwise it starts the next one
+      const cont = c && c.vals.length && c.units.length === c.vals.length && c.vals.length < 3;
+      if (c && c.vals.length && !cont) done();
+      fresh();
+      let v = t;
+      if (v[0] === '-' || v[0] === '+') {
+        if (c.vals.length) return { error: COORD_HELP };
+        if (v[0] === '-') c.sign = -1;
+        v = v.slice(1);
+      }
+      c.vals.push(+v);
+      c.raw = (c.raw || []).concat(v);
+    }
+  }
+  done();
+  if (comps.length !== 2)
+    return { error: 'Give two values, latitude and longitude. ' + COORD_HELP };
+
+  const vals = comps.map(k => {
+    const [d, m = 0, sec = 0] = k.vals;
+    if (k.vals.length > 1 && /\./.test(k.raw[0]))
+      return { error: 'Degrees with a decimal point cannot also have minutes.' };
+    if (m >= 60 || sec >= 60) return { error: 'Minutes and seconds must be below 60.' };
+    if (k.sign < 0 && /[SW]/.test(k.dir))
+      return { error: 'Use either a minus sign or S / W, not both.' };
+    const sign = k.sign * (/[SW]/.test(k.dir) ? -1 : 1);
+    return { v: sign * (d + m / 60 + sec / 3600), axis: k.dir ? (/[NS]/.test(k.dir) ? 'lat' : 'lon') : '' };
+  });
+  const bad = vals.find(v => v.error);
+  if (bad) return bad;
+  let [a, b] = vals;
+  if (a.axis && a.axis === b.axis)
+    return {
+      error:
+        a.axis === 'lat'
+          ? 'Both values are marked N / S. Mark the latitude N and the longitude E.'
+          : 'Both values are marked E / W. Mark the latitude N and the longitude E.'
+    };
+  if (a.axis === 'lon' || b.axis === 'lat') [a, b] = [b, a];
+  const lat = a.v,
+    lon = b.v;
+  if (Math.abs(lat) > 90) return { error: 'Latitude must be between -90 and 90. ' + COORD_HELP };
+  if (Math.abs(lon) > 180) return { error: 'Longitude must be between -180 and 180. ' + COORD_HELP };
+  return { lat, lon };
+}
+
+/** Whether the point (lon, lat) lies inside a ring of [lon, lat] points (ray casting). */
+function inRing(lon, lat, ring) {
+  let inside = false;
+  for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+    const [xi, yi] = ring[i],
+      [xj, yj] = ring[j];
+    if (yi > lat !== yj > lat && lon < ((xj - xi) * (lat - yi)) / (yj - yi) + xi) inside = !inside;
+  }
+  return inside;
+}
+/** Bounding box of every plot (cached on the plot list). */
+function extent(db) {
+  if (!db.ext) {
+    const e = { s: 90, n: -90, w: 180, e: -180 };
+    for (const p of db.list) {
+      if (p.lat == null) continue;
+      e.s = Math.min(e.s, p.lat);
+      e.n = Math.max(e.n, p.lat);
+      e.w = Math.min(e.w, p.lon);
+      e.e = Math.max(e.e, p.lon);
+    }
+    db.ext = e;
+  }
+  return db.ext;
+}
+
+/**
+ * Find what lies at a point: only the plot whose outline contains it, otherwise the facility it is in, otherwise
+ * nothing (a road or open land). Nearby plots are not listed. Without outlines (shapes not loaded yet) it returns
+ * loading: true and no result.
+ */
+function searchPoint(db, lms, shapes, lat, lon, limit) {
+  const base = { kind: 'coords', lat, lon, items: [] };
+  if (lat < 0 || lon < 0)
+    return {
+      ...base,
+      kind: 'outside',
+      error:
+        'FDA City is north of the equator and east of Greenwich: its coordinates are N and E (about 31.525 N, 73.088 E). ' +
+        (lat < 0 ? 'This latitude is south (S).' : 'This longitude is west (W).')
+    };
+  const x = extent(db),
+    pad = 0.003; // about 300 m
+  if (lat < x.s - pad || lat > x.n + pad || lon < x.w - pad || lon > x.e + pad)
+    return {
+      ...base,
+      kind: 'outside',
+      error: `${lat.toFixed(5)} N, ${lon.toFixed(5)} E is outside FDA City, which lies between ${x.s.toFixed(3)} and ${x.n.toFixed(3)} N, ${x.w.toFixed(3)} and ${x.e.toFixed(3)} E.`
+    };
+  // only the plot whose outline contains the point; nearby plots are never listed
+  if (!shapes) return { ...base, exact: false, loading: true };
+  for (const p of db.list) {
+    if (distM(lat, lon, p.lat, p.lon) > 250) continue; // centre too far for the plot to contain the point
+    const ring = shapes.get(String(p.id));
+    if (ring && inRing(lon, lat, ring))
+      return { ...base, exact: true, items: [{ type: 'plot', plot: p, dist: 0, inside: true }] };
+  }
+  const lm = (lms || []).find(l => l.rings && l.rings.some(r => inRing(lon, lat, r)));
+  return { ...base, exact: false, lm: lm || null, items: lm ? [{ type: 'landmark', lm }] : [] };
+}
+
+/**
+ * Search plots, facilities and blocks. Plot numbers match in any spelling (B-12, b12, B 12); a bare number matches the
+ * number printed on the plan in every block; coordinates (see parseCoords) find only the plot that contains the point
+ * (or the facility it is in). Pass shapes (loadShapes()); without them a coordinate search returns loading: true.
+ * Returns { kind: 'coords'|'outside'|'text'|'invalid'|'empty', items: [{ type: 'plot'|'landmark'|'block'|'society', ... }] };
+ * 'coords' also has exact (the point is inside items[0]), lm (facility at the point) and loading (no outlines yet);
+ * 'invalid' and 'outside' have an error message.
+ */
+export function search(db, lms, q, limit = 60, shapes = null) {
+  q = String(q || '').trim();
+  if (!q) return { kind: 'empty', items: [] };
+  const pc = parseCoords(q);
+  if (pc && pc.error) return { kind: 'invalid', error: pc.error, items: [] };
+  if (pc) return searchPoint(db, lms, shapes, pc.lat, pc.lon, limit);
   const Q = norm(q),
     lower = q.toLowerCase(),
     items = [];
