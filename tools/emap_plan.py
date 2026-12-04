@@ -22,6 +22,7 @@ Stages (each caches its result in tools/source/cache/emap/, delete a file to red
 usage:  python -I tools/emap_plan.py [--stages fetch,cells,roads,register,ocr,write] [--check out_dir]
 needs:  numpy scipy pillow opencv-python-headless shapely; Tesseract (winget install UB-Mannheim.TesseractOCR)
 """
+
 import argparse
 from collections import Counter
 import concurrent.futures as cf
@@ -43,27 +44,29 @@ SRC = os.path.join(HERE, "source")
 CACHE = os.path.join(SRC, "cache", "emap")
 TILE_URL = "https://emap.pk/storage/tiles/faisalabad/fda_city/{z}/{x}/{y}.png?v=1"
 PAGE = "https://emap.pk/fda-city-faisalabad-map"
-S, W, N, E = 31.50136, 73.06612, 31.54504, 73.10260      # plan bounds published by emap.pk (map 117)
+S, W, N, E = 31.50136, 73.06612, 31.54504, 73.10260  # plan bounds published by emap.pk (map 117)
 Z = 19
 TESSERACT = r"C:\Program Files\Tesseract-OCR\tesseract.exe"
-MPP = 156543.03392 * math.cos(math.radians(31.523)) / 2 ** Z    # metres per zoom-19 pixel here (0.255)
+MPP = 156543.03392 * math.cos(math.radians(31.523)) / 2**Z  # metres per zoom-19 pixel here (0.255)
 
 
 def tile_xy(lon, lat, z=Z):
-    n = 2 ** z
+    """lon/lat to tile coordinates (fractional) at zoom z."""
+    n = 2**z
     return (lon + 180) / 360 * n, (1 - math.asinh(math.tan(math.radians(lat))) / math.pi) / 2 * n
 
 
 def gpx_ll(gx, gy, z=Z):
     """global pixel (zoom z) -> lon, lat (arrays ok)"""
-    n = 256 * 2 ** z
+    n = 256 * 2**z
     lon = np.asarray(gx) / n * 360 - 180
     lat = np.degrees(np.arctan(np.sinh(np.pi - 2 * np.pi * np.asarray(gy) / n)))
     return lon, lat
 
 
 def ll_gpx(lon, lat, z=Z):
-    n = 256 * 2 ** z
+    """lon/lat to global pixel coordinates at zoom z (arrays ok)."""
+    n = 256 * 2**z
     lon, lat = np.asarray(lon, float), np.asarray(lat, float)
     return (lon + 180) / 360 * n, (1 - np.arcsinh(np.tan(np.radians(lat))) / np.pi) / 2 * n
 
@@ -71,21 +74,34 @@ def ll_gpx(lon, lat, z=Z):
 TX0, TY0 = (int(v) for v in tile_xy(W, N))
 TX1, TY1 = (int(v) for v in tile_xy(E, S))
 NTX, NTY = TX1 - TX0 + 1, TY1 - TY0 + 1
-GX0, GY0 = TX0 * 256, TY0 * 256                     # global pixel of the mosaic origin
+GX0, GY0 = TX0 * 256, TY0 * 256  # global pixel of the mosaic origin
 
 
 def tpath(x, y):
+    """Path of a cached plan tile."""
     return os.path.join(CACHE, "19", f"{x}_{y}.png")
 
 
 # ------------------------------------------------------------------------------------------------
 def fetch():
+    """Stage fetch: download every zoom-19 plan tile of the area (only the missing ones, in
+    parallel).
+    """
     os.makedirs(os.path.join(CACHE, "19"), exist_ok=True)
-    jobs = [(x, y) for x in range(TX0, TX1 + 1) for y in range(TY0, TY1 + 1) if not os.path.exists(tpath(x, y))]
+    jobs = [
+        (x, y)
+        for x in range(TX0, TX1 + 1)
+        for y in range(TY0, TY1 + 1)
+        if not os.path.exists(tpath(x, y))
+    ]
 
     def get(xy):
+        """Download one tile, retrying up to three times."""
         x, y = xy
-        req = urllib.request.Request(TILE_URL.format(z=Z, x=x, y=y), headers={"User-Agent": "Mozilla/5.0 (Terralyt FYP)", "Referer": PAGE})
+        req = urllib.request.Request(
+            TILE_URL.format(z=Z, x=x, y=y),
+            headers={"User-Agent": "Mozilla/5.0 (Terralyt FYP)", "Referer": PAGE},
+        )
         for _ in range(3):
             try:
                 data = urllib.request.urlopen(req, timeout=40).read()
@@ -93,7 +109,7 @@ def fetch():
                 return True
             except urllib.error.HTTPError as e:
                 if e.code in (403, 404):
-                    open(tpath(x, y), "wb").write(b"")          # no tile here (outside the plan)
+                    open(tpath(x, y), "wb").write(b"")  # no tile here (outside the plan)
                     return False
             except Exception:
                 pass
@@ -111,11 +127,14 @@ def window(tx, ty, nx, ny):
         for j in range(ny):
             p = tpath(tx + i, ty + j)
             if os.path.exists(p) and os.path.getsize(p) > 0:
-                a[j * 256:(j + 1) * 256, i * 256:(i + 1) * 256] = np.asarray(Image.open(p).convert("RGBA"))
+                a[j * 256 : (j + 1) * 256, i * 256 : (i + 1) * 256] = np.asarray(
+                    Image.open(p).convert("RGBA")
+                )
     return a
 
 
 def _line_kernels(L=25, step=6):
+    """Line filters at every angle (step degrees), to find thin straight plot lines."""
     ks = []
     c = (L - 1) / 2
     for ang in np.arange(0, 180, step):
@@ -148,20 +167,27 @@ def masks(a):
     for i, sl in enumerate(ndi.find_objects(lab)):
         keep[i + 1] = max(sl[0].stop - sl[0].start, sl[1].stop - sl[1].start) <= 60
     glyph = ndi.binary_dilation(keep[lab], iterations=2) & ndi.binary_dilation(dark)
-    gcore = ndi.binary_dilation(keep[lab], iterations=1)        # the strokes themselves
+    gcore = ndi.binary_dilation(keep[lab], iterations=1)  # the strokes themselves
     # white numbers on the red commercial plots: small bright shapes surrounded by red (not the grey road)
     red = (np.abs(rgb - np.array([220, 38, 28])).sum(2) < 90) & al
     white = (mn > 238) & al
     wl, wn = ndi.label(white)
     if wn:
-        ring = ndi.binary_dilation(white, iterations=3) & ~ndi.binary_dilation(white, iterations=1)   # past the anti-aliased edge
+        ring = ndi.binary_dilation(white, iterations=3) & ~ndi.binary_dilation(
+            white, iterations=1
+        )  # past the anti-aliased edge
         idx = np.arange(1, wn + 1)
         near_lab = ndi.grey_dilation(wl, size=7)
         tot = ndi.sum(ring, near_lab, idx)
         on_red = ndi.sum(ring & red, near_lab, idx)
         okw = np.zeros(wn + 1, bool)
         for i, sl in enumerate(ndi.find_objects(wl)):
-            if sl is not None and max(sl[0].stop - sl[0].start, sl[1].stop - sl[1].start) <= 70 and tot[i] > 0 and on_red[i] / tot[i] > 0.5:
+            if (
+                sl is not None
+                and max(sl[0].stop - sl[0].start, sl[1].stop - sl[1].start) <= 70
+                and tot[i] > 0
+                and on_red[i] / tot[i] > 0.5
+            ):
                 okw[i + 1] = True
         lglyph = ndi.binary_dilation(okw[wl], iterations=1) & (white | ndi.binary_dilation(white))
         glyph |= lglyph
@@ -174,7 +200,7 @@ def masks(a):
     D2 = np.where(gcore, 0, D)
     R = np.max([cv2.filter2D(D2, -1, k) for k in KERNELS], 0)
     line = ((R > 0.10) & ((D2 > 0.04) | glyph)) | (dark & ~glyph)
-    road = al & (mx - mn < 16) & (mx > 185) & ~glyph      # grey road space and white label boxes
+    road = al & (mx - mn < 16) & (mx > 185) & ~glyph  # grey road space and white label boxes
     fill = ndi.binary_opening(al & ~line & ~road, iterations=1)
     return al, line, road, fill, rgb
 
@@ -206,7 +232,7 @@ def cells():
                     continue
                 sl = objs[i]
                 if sl[0].start == 0 or sl[1].start == 0 or sl[0].stop == H or sl[1].stop == Wd:
-                    continue                                   # cut by the window edge: taken by the next window
+                    continue  # cut by the window edge: taken by the next window
                 m = lab[sl] == i + 1
                 cy, cx = ndi.center_of_mass(m)
                 cx += sl[1].start
@@ -224,11 +250,26 @@ def cells():
                 (rw, rh) = cv2.minAreaRect(c)[1]
                 rect = float(cv2.contourArea(c) / max(1.0, rw * rh))
                 col = [int(np.median(rgb[sl][..., k][m])) for k in range(3)]
-                rec = {"ring": ring, "area": round(float(area[i]), 1), "rgb": col, "rect": round(rect, 3),
-                       "bbox": [int(wx * 256 + sl[1].start), int(wy * 256 + sl[0].start), int(wx * 256 + sl[1].stop), int(wy * 256 + sl[0].stop)]}
+                rec = {
+                    "ring": ring,
+                    "area": round(float(area[i]), 1),
+                    "rgb": col,
+                    "rect": round(rect, 3),
+                    "bbox": [
+                        int(wx * 256 + sl[1].start),
+                        int(wy * 256 + sl[0].start),
+                        int(wx * 256 + sl[1].stop),
+                        int(wy * 256 + sl[0].stop),
+                    ],
+                }
                 (out_cells if area[i] <= 2600 else out_sites).append(rec)
-            print(f"  cells: window {tx},{ty}: {len(out_cells)} cells, {len(out_sites)} large shapes so far", flush=True)
-    json.dump({"cells": out_cells, "sites": out_sites}, open(os.path.join(CACHE, "cells.json"), "w"))
+            print(
+                f"  cells: window {tx},{ty}: {len(out_cells)} cells, {len(out_sites)} large shapes so far",
+                flush=True,
+            )
+    json.dump(
+        {"cells": out_cells, "sites": out_sites}, open(os.path.join(CACHE, "cells.json"), "w")
+    )
     print(f"cells: {len(out_cells)} plot-sized outlines, {len(out_sites)} larger shapes")
 
 
@@ -251,13 +292,25 @@ def number_groups(a, ring_local, fill_rgb):
     sizes = ndi.sum(ink, lab, idx)
     cyx = ndi.center_of_mass(ink, lab, idx)
     objs = ndi.find_objects(lab)
-    ids = [i for i in range(n) if sizes[i] >= 8 and max(objs[i][0].stop - objs[i][0].start, objs[i][1].stop - objs[i][1].start) <= 70
-           and m[int(round(cyx[i][0])), int(round(cyx[i][1]))]]
+    ids = [
+        i
+        for i in range(n)
+        if sizes[i] >= 8
+        and max(objs[i][0].stop - objs[i][0].start, objs[i][1].stop - objs[i][1].start) <= 70
+        and m[int(round(cyx[i][0])), int(round(cyx[i][1]))]
+    ]
     if not ids:
         return []
     big = max(sizes[i] for i in ids)
     ids = [i for i in ids if sizes[i] >= 0.25 * big]
-    hmed = float(np.median([max(objs[i][0].stop - objs[i][0].start, objs[i][1].stop - objs[i][1].start) for i in ids]))
+    hmed = float(
+        np.median(
+            [
+                max(objs[i][0].stop - objs[i][0].start, objs[i][1].stop - objs[i][1].start)
+                for i in ids
+            ]
+        )
+    )
     groups, left = [], set(ids)
     while left:
         g, todo = {left.pop()}, None
@@ -270,15 +323,25 @@ def number_groups(a, ring_local, fill_rgb):
                     g.add(i)
                     todo.append(i)
         groups.append(g)
-    return [(float(np.mean([cyx[i][1] for i in g])), float(np.mean([cyx[i][0] for i in g])), sum(sizes[i] for i in g)) for g in groups]
+    return [
+        (
+            float(np.mean([cyx[i][1] for i in g])),
+            float(np.mean([cyx[i][0] for i in g])),
+            sum(sizes[i] for i in g),
+        )
+        for g in groups
+    ]
 
 
 def split():
-    """The plan sometimes prints two plots in one outline (no line between them, two numbers inside). Such a cell is
-    about twice the size of its neighbours: cut it halfway between its two numbers."""
+    """The plan sometimes prints two plots in one outline (no line between them, two numbers
+    inside). Such a cell is about twice the size of its neighbours: cut it halfway between its
+    two numbers.
+    """
     from shapely.geometry import Polygon, LineString
     from shapely.ops import split as cut
     from shapely.strtree import STRtree
+
     data = json.load(open(os.path.join(CACHE, "cells.json")))
     cells_ = data["cells"]
     polys = [Polygon(c["ring"]).convex_hull for c in cells_]
@@ -286,9 +349,19 @@ def split():
     out, n_split = [], 0
     for k, c in enumerate(cells_):
         pg = polys[k]
-        nb = [polys[j].area for j in tree.query(pg.buffer(16)) if j != k and polys[j].distance(pg) < 16 and 0.3 < polys[j].area / pg.area < 1.2]
+        nb = [
+            polys[j].area
+            for j in tree.query(pg.buffer(16))
+            if j != k and polys[j].distance(pg) < 16 and 0.3 < polys[j].area / pg.area < 1.2
+        ]
         ratio = pg.area / float(np.median(nb)) if len(nb) >= 2 else 1.0
-        if not (1.6 <= ratio <= 4.5) or colour_class(c["rgb"]) not in ("purple", "green", "yellow", "red", "pink"):
+        if not (1.6 <= ratio <= 4.5) or colour_class(c["rgb"]) not in (
+            "purple",
+            "green",
+            "yellow",
+            "red",
+            "pink",
+        ):
             out.append(c)
             continue
         x0, y0, x1, y1 = c["bbox"]
@@ -329,12 +402,21 @@ def split():
             p = p.simplify(0.8)
             r = [[round(float(x), 2), round(float(y), 2)] for x, y in list(p.exterior.coords)[:-1]]
             bx0, by0, bx1, by1 = p.bounds
-            out.append(dict(c, ring=r, area=round(float(c["area"] * p.area / whole.area), 1), split=True,
-                            bbox=[int(bx0), int(by0), int(math.ceil(bx1)), int(math.ceil(by1))]))
+            out.append(
+                dict(
+                    c,
+                    ring=r,
+                    area=round(float(c["area"] * p.area / whole.area), 1),
+                    split=True,
+                    bbox=[int(bx0), int(by0), int(math.ceil(bx1)), int(math.ceil(by1))],
+                )
+            )
         n_split += 1
     data["cells"] = out
     json.dump(data, open(os.path.join(CACHE, "cells.json"), "w"))
-    print(f"split: {n_split} outlines with two plots (two numbers, no line between them) cut in two; {len(out)} cells now")
+    print(
+        f"split: {n_split} outlines with two plots (two numbers, no line between them) cut in two; {len(out)} cells now"
+    )
 
 
 # ------------------------------------------------------------------------------------------------
@@ -353,18 +435,24 @@ def roads():
             r2 = rd.reshape(ny * 128, 2, nx * 128, 2).mean((1, 3)) > 0.5
             d2 = al.reshape(ny * 128, 2, nx * 128, 2).mean((1, 3)) > 0.5
             y0, x0 = (ty - TY0) * 128, (tx - TX0) * 128
-            road[y0:y0 + ny * 128, x0:x0 + nx * 128] = r2
-            drawn[y0:y0 + ny * 128, x0:x0 + nx * 128] = d2
-            pc = np.zeros(al.shape, bool)               # plot colours (purple, green, yellow, red), with their lines and numbers
+            road[y0 : y0 + ny * 128, x0 : x0 + nx * 128] = r2
+            drawn[y0 : y0 + ny * 128, x0 : x0 + nx * 128] = d2
+            pc = np.zeros(
+                al.shape, bool
+            )  # plot colours (purple, green, yellow, red), with their lines and numbers
             for ref in ((184, 176, 216), (184, 216, 168), (248, 248, 144), (220, 38, 28)):
                 pc |= (np.abs(rgb - np.array(ref)).sum(2) < 40) & al
             pc = ndi.binary_closing(pc, iterations=3)
-            plotc[y0:y0 + ny * 128, x0:x0 + nx * 128] = pc.reshape(ny * 128, 2, nx * 128, 2).mean((1, 3)) > 0.5
-    road = ndi.binary_closing(road, iterations=4) & drawn          # road names printed on the road
+            plotc[y0 : y0 + ny * 128, x0 : x0 + nx * 128] = (
+                pc.reshape(ny * 128, 2, nx * 128, 2).mean((1, 3)) > 0.5
+            )
+    road = ndi.binary_closing(road, iterations=4) & drawn  # road names printed on the road
     Image.fromarray((road * 255).astype(np.uint8)).save(os.path.join(CACHE, "road_half.png"))
     Image.fromarray((drawn * 255).astype(np.uint8)).save(os.path.join(CACHE, "drawn_half.png"))
     Image.fromarray((plotc * 255).astype(np.uint8)).save(os.path.join(CACHE, "plotcol_half.png"))
-    print(f"roads: {road.mean() * 100:.1f}% of the mosaic is road space, {drawn.mean() * 100:.1f}% drawn")
+    print(
+        f"roads: {road.mean() * 100:.1f}% of the mosaic is road space, {drawn.mean() * 100:.1f}% drawn"
+    )
 
 
 # ------------------------------------------------------------------------------------------------
@@ -375,7 +463,15 @@ def osm_raster(shape):
     w = max(1, int(round(7.0 / (2 * MPP))))
     for e in osm:
         hw = e.get("tags", {}).get("highway")
-        if not hw or hw in ("motorway", "motorway_link", "trunk", "trunk_link", "footway", "path", "track"):
+        if not hw or hw in (
+            "motorway",
+            "motorway_link",
+            "trunk",
+            "trunk_link",
+            "footway",
+            "path",
+            "track",
+        ):
             continue
         gx, gy = ll_gpx([p["lon"] for p in e["geometry"]], [p["lat"] for p in e["geometry"]])
         pts = np.stack([(gx - GX0) / 2, (gy - GY0) / 2], 1)
@@ -390,17 +486,19 @@ def correlate(a, b, S_):
     den = math.sqrt((a * a).sum() * (b * b).sum()) + 1e-9
     F = np.fft.fftshift(np.fft.ifft2(np.fft.fft2(a) * np.conj(np.fft.fft2(b))).real) / den
     c = a.shape[0] // 2
-    sub = F[c - S_:c + S_ + 1, c - S_:c + S_ + 1]
+    sub = F[c - S_ : c + S_ + 1, c - S_ : c + S_ + 1]
     iy, ix = np.unravel_index(sub.argmax(), sub.shape)
     pk = sub[iy, ix]
 
     def par(m1, m0, p1):
+        """Sub-pixel position of a peak from its two neighbours (parabola fit)."""
         d = m1 - 2 * m0 + p1
         return 0.0 if d == 0 else 0.5 * (m1 - p1) / d
+
     dx = ix - S_ + (par(sub[iy, ix - 1], pk, sub[iy, ix + 1]) if 0 < ix < 2 * S_ else 0)
     dy = iy - S_ + (par(sub[iy - 1, ix], pk, sub[iy + 1, ix]) if 0 < iy < 2 * S_ else 0)
     # second best peak at least 12 m away: ambiguity of repeated street grids
-    yy, xx = np.mgrid[-S_:S_ + 1, -S_:S_ + 1]
+    yy, xx = np.mgrid[-S_ : S_ + 1, -S_ : S_ + 1]
     far = np.hypot(yy - (iy - S_), xx - (ix - S_)) > 12 / (2 * MPP)
     second = sub[far].max() if far.any() else 0
     edge = abs(ix - S_) == S_ or abs(iy - S_) == S_
@@ -408,10 +506,13 @@ def correlate(a, b, S_):
 
 
 def register():
+    """Stage register: match the plan's street space to the OpenStreetMap streets window by window
+    and fit a smooth displacement field.
+    """
     road = np.asarray(Image.open(os.path.join(CACHE, "road_half.png"))) > 127
     osm = osm_raster(road.shape)
     np.save(os.path.join(CACHE, "osm_half.npy"), osm)
-    m2 = 2 * MPP                                        # metres per half-res pixel
+    m2 = 2 * MPP  # metres per half-res pixel
     WIN = int(260 / m2) // 2 * 2
     STEP = int(65 / m2)
     S_ = int(22 / m2)
@@ -419,8 +520,8 @@ def register():
     H, Wd = road.shape
     for y in range(0, H - WIN, STEP):
         for x in range(0, Wd - WIN, STEP):
-            a = road[y:y + WIN, x:x + WIN].astype(np.float32)
-            b = osm[y:y + WIN, x:x + WIN].astype(np.float32)
+            a = road[y : y + WIN, x : x + WIN].astype(np.float32)
+            b = osm[y : y + WIN, x : x + WIN].astype(np.float32)
             if b.mean() < 0.012 or a.mean() < 0.05:
                 continue
             a = ndi.gaussian_filter(a, 1.0)
@@ -430,7 +531,17 @@ def register():
                 continue
             gx, gy = GX0 + 2 * (x + WIN / 2), GY0 + 2 * (y + WIN / 2)
             lon, lat = gpx_ll(gx, gy)
-            win.append({"gx": gx, "gy": gy, "lon": float(lon), "lat": float(lat), "dx": float(dx) * 2, "dy": float(dy) * 2, "pk": pk})
+            win.append(
+                {
+                    "gx": gx,
+                    "gy": gy,
+                    "lon": float(lon),
+                    "lat": float(lat),
+                    "dx": float(dx) * 2,
+                    "dy": float(dy) * 2,
+                    "pk": pk,
+                }
+            )
     # outliers: a window that disagrees with its neighbours by more than 3 m
     P = np.array([[w["gx"], w["gy"]] for w in win])
     D = np.array([[w["dx"], w["dy"]] for w in win])
@@ -443,7 +554,9 @@ def register():
             if nb.sum() >= 3:
                 med = np.median(D[nb], 0)
                 good[i] = np.hypot(*(D[i] - med)) * MPP <= 3.0
-    print(f"register: {len(win)} windows matched, {good.sum()} kept, {len(win) - good.sum()} outliers")
+    print(
+        f"register: {len(win)} windows matched, {good.sum()} kept, {len(win) - good.sum()} outliers"
+    )
     for w, g in zip(win, good):
         w["good"] = bool(g)
     json.dump(win, open(os.path.join(CACHE, "windows.json"), "w"))
@@ -457,16 +570,27 @@ def register():
     FY = np.zeros_like(FX)
     for j, gy in enumerate(gys):
         for i, gx in enumerate(gxs):
-            d2 = ((Pg[:, 0] - gx) ** 2 + (Pg[:, 1] - gy) ** 2)
+            d2 = (Pg[:, 0] - gx) ** 2 + (Pg[:, 1] - gy) ** 2
             dmin = d2.min()
-            w = Wg * np.exp(-(d2 - dmin) / (2 * sig * sig))   # relative weights: far nodes fall back to the nearest windows
+            w = Wg * np.exp(
+                -(d2 - dmin) / (2 * sig * sig)
+            )  # relative weights: far nodes fall back to the nearest windows
             w /= w.sum()
             FX[j, i] = (w * Dg[:, 0]).sum()
             FY[j, i] = (w * Dg[:, 1]).sum()
     np.savez(os.path.join(CACHE, "field.npz"), gxs=gxs, gys=gys, FX=FX, FY=FY)
-    res = [np.hypot(w["dx"] - sample_field(w["gx"], w["gy"])[0], w["dy"] - sample_field(w["gx"], w["gy"])[1]) * MPP for w in win if w["good"]]
-    print(f"register: field {FX.shape}; shift before {np.median(np.hypot(Dg[:, 0], Dg[:, 1])) * MPP:.1f} m median, "
-          f"{np.percentile(np.hypot(Dg[:, 0], Dg[:, 1]), 95) * MPP:.1f} m p95; window residual after {np.median(res):.2f} m median, {np.percentile(res, 95):.2f} m p95")
+    res = [
+        np.hypot(
+            w["dx"] - sample_field(w["gx"], w["gy"])[0], w["dy"] - sample_field(w["gx"], w["gy"])[1]
+        )
+        * MPP
+        for w in win
+        if w["good"]
+    ]
+    print(
+        f"register: field {FX.shape}; shift before {np.median(np.hypot(Dg[:, 0], Dg[:, 1])) * MPP:.1f} m median, "
+        f"{np.percentile(np.hypot(Dg[:, 0], Dg[:, 1]), 95) * MPP:.1f} m p95; window residual after {np.median(res):.2f} m median, {np.percentile(res, 95):.2f} m p95"
+    )
 
 
 _F = None
@@ -497,21 +621,27 @@ def to_ll(gx, gy):
 
 # ------------------------------------------------------------------------------------------------
 def cell_text(a, ring_local, fill_rgb):
-    """the number printed in a cell, turned so that its text line is horizontal; returns (image, n_glyphs) or None.
-    The text may still be upside down or turned by 90 degrees: the caller tries all four turns."""
+    """the number printed in a cell, turned so that its text line is horizontal; returns (image,
+    n_glyphs) or None. The text may still be upside down or turned by 90 degrees: the caller
+    tries all four turns.
+    """
     h, w = a.shape[:2]
     m = np.zeros((h, w), np.uint8)
-    hull = cv2.convexHull(np.round(np.array(ring_local)).astype(np.int32))     # the outline bends round the digits
+    hull = cv2.convexHull(
+        np.round(np.array(ring_local)).astype(np.int32)
+    )  # the outline bends round the digits
     cv2.fillPoly(m, [hull], 1)
     m = cv2.dilate(m, np.ones((3, 3), np.uint8), iterations=1).astype(bool)
-    light = sum(fill_rgb) < 330                  # dark (red) plots carry white numbers
+    light = sum(fill_rgb) < 330  # dark (red) plots carry white numbers
     rgb = a[..., :3].astype(np.int16)
     if light:
         ink = rgb.min(2) > 200
-    else:                                         # dark against the plot colour (the light watermark is not)
+    else:  # dark against the plot colour (the light watermark is not)
         ink = (rgb.sum(2) < 0.62 * float(sum(fill_rgb))) | (rgb.max(2) < 120)
     ink &= a[..., 3] > 200
-    ink = ndi.binary_opening(ink, structure=np.ones((2, 2)))      # thin plot lines go, digit strokes stay
+    ink = ndi.binary_opening(
+        ink, structure=np.ones((2, 2))
+    )  # thin plot lines go, digit strokes stay
     # whole digit shapes whose centre lies in the cell: in small plots the number spills over the plot lines
     lab, n = ndi.label(ink)
     if n == 0:
@@ -532,7 +662,9 @@ def cell_text(a, ring_local, fill_rgb):
     ok[1:] &= sizes >= 0.15 * sizes.max()
     # one number only: the digits that chain together (gap under ~1.2 glyph heights) around the one nearest the cell centre
     ids = [i for i in range(n) if ok[i + 1]]
-    hts = {i: max(objs[i][0].stop - objs[i][0].start, objs[i][1].stop - objs[i][1].start) for i in ids}
+    hts = {
+        i: max(objs[i][0].stop - objs[i][0].start, objs[i][1].stop - objs[i][1].start) for i in ids
+    }
     hmed = float(np.median([hts[i] for i in ids]))
     ys_m, xs_m = np.nonzero(m)
     mc = (ys_m.mean(), xs_m.mean())
@@ -541,7 +673,10 @@ def cell_text(a, ring_local, fill_rgb):
     while todo:
         j = todo.pop()
         for i in ids:
-            if i not in group and math.hypot(cyx[i][0] - cyx[j][0], cyx[i][1] - cyx[j][1]) <= 1.2 * hmed:
+            if (
+                i not in group
+                and math.hypot(cyx[i][0] - cyx[j][0], cyx[i][1] - cyx[j][1]) <= 1.2 * hmed
+            ):
                 group.add(i)
                 todo.append(i)
     ok[:] = False
@@ -555,7 +690,7 @@ def cell_text(a, ring_local, fill_rgb):
     cx, cy = xs.mean(), ys.mean()
     cov = np.cov(np.stack([xs - cx, ys - cy]))
     _, evec = np.linalg.eigh(cov)
-    vx, vy = evec[:, 1]                              # main axis of the ink
+    vx, vy = evec[:, 1]  # main axis of the ink
     ang = math.degrees(math.atan2(vy, vx))
     M = cv2.getRotationMatrix2D((float(cx), float(cy)), ang, 1.0)
     big = max(h, w) * 2
@@ -566,11 +701,14 @@ def cell_text(a, ring_local, fill_rgb):
     yy, xx = np.nonzero(rot < 128)
     if len(xx) == 0:
         return None
-    crop = rot[max(0, yy.min() - 4):yy.max() + 5, max(0, xx.min() - 4):xx.max() + 5]
+    crop = rot[max(0, yy.min() - 4) : yy.max() + 5, max(0, xx.min() - 4) : xx.max() + 5]
     return crop, ng
 
 
 def ocr():
+    """Stage ocr: cut out each cell's printed number, turn it upright and read it with Tesseract in
+    four turns.
+    """
     data = json.load(open(os.path.join(CACHE, "cells.json")))
     cells_ = data["cells"]
     crops = []
@@ -590,15 +728,20 @@ def ocr():
             continue
         img, ng = r
         h, w = img.shape
-        sc = 44.0 / max(8, min(h, w) if ng == 1 else h)    # glyphs about 44 px high for Tesseract
-        img = cv2.resize(img, (max(8, int(w * sc)), max(8, int(h * sc))), interpolation=cv2.INTER_CUBIC)
+        sc = 44.0 / max(8, min(h, w) if ng == 1 else h)  # glyphs about 44 px high for Tesseract
+        img = cv2.resize(
+            img, (max(8, int(w * sc)), max(8, int(h * sc))), interpolation=cv2.INTER_CUBIC
+        )
         img = np.where(img > 127, 255, 0).astype(np.uint8)
         crops.append((k, img, ng))
         if k % 2000 == 0:
             print(f"  ocr: cropped {k}/{len(cells_)}", flush=True)
     print(f"ocr: {len(crops)} cells with printed text")
     import pickle
-    pickle.dump([(k, img, ng) for k, img, ng in crops], open(os.path.join(CACHE, "crops.pkl"), "wb"))
+
+    pickle.dump(
+        [(k, img, ng) for k, img, ng in crops], open(os.path.join(CACHE, "crops.pkl"), "wb")
+    )
     results = {}
     for turn in (0, 1, 2, 3):
         res = run_tesseract([(k, np.ascontiguousarray(np.rot90(img, turn))) for k, img, _ in crops])
@@ -607,11 +750,24 @@ def ocr():
     out = {}
     for k, img, ng in crops:
         r = results.get(k, {})
-        cand = sorted([(conf, txt, t) for t, (txt, conf) in r.items() if txt.isdigit() and 1 <= len(txt) <= 4 and txt[0] != "0"], reverse=True)
+        cand = sorted(
+            [
+                (conf, txt, t)
+                for t, (txt, conf) in r.items()
+                if txt.isdigit() and 1 <= len(txt) <= 4 and txt[0] != "0"
+            ],
+            reverse=True,
+        )
         if not cand:
             continue
         conf, txt, t = cand[0]
-        out[k] = {"no": int(txt), "conf": round(conf, 1), "turn": t, "ng": ng, "alt": [[int(c[1]), round(c[0], 1)] for c in cand[1:]]}
+        out[k] = {
+            "no": int(txt),
+            "conf": round(conf, 1),
+            "turn": t,
+            "ng": ng,
+            "alt": [[int(c[1]), round(c[0], 1)] for c in cand[1:]],
+        }
     json.dump(out, open(os.path.join(CACHE, "ocr.json"), "w"))
     print(f"ocr: {len(out)} numbers read")
 
@@ -623,7 +779,7 @@ def run_tesseract(items):
     per = COLS * ROWS
     tmp = tempfile.mkdtemp()
     for s0 in range(0, len(items), per):
-        batch = items[s0:s0 + per]
+        batch = items[s0 : s0 + per]
         sheet = np.full((ROWS * CH, COLS * CW), 255, np.uint8)
         slots = {}
         for i, (k, img) in enumerate(batch):
@@ -631,21 +787,42 @@ def run_tesseract(items):
             h, w = img.shape
             if w > CW - 40 or h > CH - 30:
                 sc = min((CW - 40) / w, (CH - 30) / h)
-                img = cv2.resize(img, (max(4, int(w * sc)), max(4, int(h * sc))), interpolation=cv2.INTER_AREA)
+                img = cv2.resize(
+                    img, (max(4, int(w * sc)), max(4, int(h * sc))), interpolation=cv2.INTER_AREA
+                )
                 h, w = img.shape
             x0, y0 = c * CW + 20, r * CH + 15
-            sheet[y0:y0 + h, x0:x0 + w] = img
+            sheet[y0 : y0 + h, x0 : x0 + w] = img
             slots[i] = (k, c * CW, r * CH)
         p = os.path.join(tmp, "s.png")
         cv2.imwrite(p, sheet)
-        out = subprocess.run([TESSERACT, p, "stdout", "--psm", "11", "-c", "tessedit_char_whitelist=0123456789", "tsv"],
-                             capture_output=True, text=True).stdout
+        out = subprocess.run(
+            [
+                TESSERACT,
+                p,
+                "stdout",
+                "--psm",
+                "11",
+                "-c",
+                "tessedit_char_whitelist=0123456789",
+                "tsv",
+            ],
+            capture_output=True,
+            text=True,
+        ).stdout
         words = {}
         for line in out.splitlines()[1:]:
             f = line.split("\t")
             if len(f) < 12 or f[11].strip() == "" or f[10] == "-1":
                 continue
-            x, y, w, h, conf, txt = int(f[6]), int(f[7]), int(f[8]), int(f[9]), float(f[10]), f[11].strip()
+            x, y, w, h, conf, txt = (
+                int(f[6]),
+                int(f[7]),
+                int(f[8]),
+                int(f[9]),
+                float(f[10]),
+                f[11].strip(),
+            )
             i = (y + h // 2) // CH * COLS + (x + w // 2) // CW
             words.setdefault(i, []).append((x, txt, conf))
         for i, ws in words.items():
@@ -660,20 +837,37 @@ def run_tesseract(items):
 
 
 def rapid():
-    """Read the number crops with RapidOCR, in a Python that has rapidocr_onnxruntime (TERRALYT_RAPID_PY, else
-    `py -3.12`). Skipped with a message when none is installed; the other readers still work."""
+    """Read the number crops with RapidOCR, in a Python that has rapidocr_onnxruntime
+    (TERRALYT_RAPID_PY, else `py -3.12`). Skipped with a message when none is installed; the
+    other readers still work.
+    """
     exe = os.environ.get("TERRALYT_RAPID_PY")
     cmd = [exe] if exe else ["py", "-3.12"]
     try:
-        r = subprocess.run(cmd + ["-I", os.path.join(HERE, "rapid_ocr.py"), os.path.join(CACHE, "crops.pkl"), os.path.join(CACHE, "rapid.json")],
-                           capture_output=True, text=True)
-        print("\n".join(l for l in r.stdout.splitlines() if not l.startswith("  ")) or r.stderr[-500:])
+        r = subprocess.run(
+            cmd
+            + [
+                "-I",
+                os.path.join(HERE, "rapid_ocr.py"),
+                os.path.join(CACHE, "crops.pkl"),
+                os.path.join(CACHE, "rapid.json"),
+            ],
+            capture_output=True,
+            text=True,
+        )
+        print(
+            "\n".join(l for l in r.stdout.splitlines() if not l.startswith("  ")) or r.stderr[-500:]
+        )
     except FileNotFoundError:
-        print("rapid: no Python with rapidocr_onnxruntime found (pip install rapidocr_onnxruntime); skipped")
+        print(
+            "rapid: no Python with rapidocr_onnxruntime found (pip install rapidocr_onnxruntime); skipped"
+        )
 
 
 def split_glyphs(img):
-    """digit shapes of a crop (black on white), left to right: list of (x0, x1, normalised 16x24 image)"""
+    """digit shapes of a crop (black on white), left to right: list of (x0, x1, normalised 16x24
+    image)
+    """
     ink = img < 128
     lab, n = ndi.label(ink)
     if n == 0:
@@ -683,18 +877,20 @@ def split_glyphs(img):
     out = []
 
     def norm(g):
+        """Scale a digit image into a 16 x 24 box (keeping its shape) for the digit recogniser."""
         h, w = g.shape
         side_w = max(w, int(h * 0.75))
         box = np.zeros((h, side_w), np.float32)
         x0 = (side_w - w) // 2
-        box[:, x0:x0 + w] = g
+        box[:, x0 : x0 + w] = g
         return cv2.resize(box, (16, 24), interpolation=cv2.INTER_AREA)
+
     hs = [sl[0].stop - sl[0].start for i, sl in enumerate(objs) if sizes[i] >= 0.12 * sizes.max()]
     hmax = max(hs) if hs else 1
     for i, sl in enumerate(objs):
         if sizes[i] < 0.12 * sizes.max():
             continue
-        g = (lab[sl] == i + 1)
+        g = lab[sl] == i + 1
         h, w = g.shape
         k = int(round(w / (0.62 * max(h, 0.8 * hmax)))) if h >= 0.6 * hmax else 1
         if k >= 2:
@@ -710,7 +906,9 @@ def split_glyphs(img):
                 part = g[:, a:b]
                 rows = np.nonzero(part.any(1))[0]
                 if b - a >= 2 and len(rows):
-                    out.append((sl[1].start + a, sl[1].start + b, norm(part[rows[0]:rows[-1] + 1])))
+                    out.append(
+                        (sl[1].start + a, sl[1].start + b, norm(part[rows[0] : rows[-1] + 1]))
+                    )
             continue
         out.append((sl[1].start, sl[1].stop, norm(g)))
     out.sort(key=lambda t: t[0])
@@ -731,13 +929,18 @@ def glyph_ratios(img):
         return []
     objs = ndi.find_objects(lab)
     sizes = ndi.sum(ink, lab, np.arange(1, n + 1))
-    out = sorted((sl[1].start, (sl[1].stop - sl[1].start) / max(1, sl[0].stop - sl[0].start)) for i, sl in enumerate(objs) if sizes[i] >= 0.12 * sizes.max())
+    out = sorted(
+        (sl[1].start, (sl[1].stop - sl[1].start) / max(1, sl[0].stop - sl[0].start))
+        for i, sl in enumerate(objs)
+        if sizes[i] >= 0.12 * sizes.max()
+    )
     return [r for _, r in out]
 
 
 def narrow_ones(st, img):
-    """In this font a 1 is a narrow stroke (0.40 to 0.55 as wide as tall), a 4 or a 7 is wide (0.6 to 0.8):
-    a 4 or 7 narrower than 0.56 is a misread 1."""
+    """In this font a 1 is a narrow stroke (0.40 to 0.55 as wide as tall), a 4 or a 7 is wide (0.6
+    to 0.8): a 4 or 7 narrower than 0.56 is a misread 1.
+    """
     r = glyph_ratios(img)
     if len(r) != len(st):
         return st
@@ -745,16 +948,18 @@ def narrow_ones(st, img):
     for i, (ch, q) in enumerate(zip(st, r)):
         others = [r[j] for j in range(len(st)) if j != i and st[j] != "1"]
         if ch in "47" and (q < 0.56 and q < 0.78 * float(np.median(others)) if others else q < 0.5):
-            out.append("1")                    # clearly narrower than the other digits of the same number
+            out.append("1")  # clearly narrower than the other digits of the same number
         else:
             out.append(ch)
     return "".join(out)
 
 
 def digits():
-    """Read every number again with a digit recogniser trained on this map's own print, then correct the numbers
-    with their neighbours: plots in a row are numbered one after the other."""
+    """Read every number again with a digit recogniser trained on this map's own print, then correct
+    the numbers with their neighbours: plots in a row are numbered one after the other.
+    """
     import pickle
+
     crops = pickle.load(open(os.path.join(CACHE, "crops.pkl"), "rb"))
     oc = {int(k): v for k, v in json.load(open(os.path.join(CACHE, "ocr.json"))).items()}
     # 1. training glyphs: confident Tesseract readings whose digit count matches the shapes found
@@ -780,11 +985,14 @@ def digits():
     Vt = np.linalg.svd(X - mu, full_matrices=False)[2]
     P = Vt[:40].T
     Xp = (X - mu) @ P
-    Xn = (Xp ** 2).sum(1)
+    Xn = (Xp**2).sum(1)
 
     def classify(gs):
+        """Classify digit images by their 5 nearest neighbours in the trained set; returns digit and
+        confidence.
+        """
         A = (np.array(gs) - mu) @ P
-        D = (A ** 2).sum(1)[:, None] + Xn[None, :] - 2 * A @ Xp.T
+        D = (A**2).sum(1)[:, None] + Xn[None, :] - 2 * A @ Xp.T
         idx = np.argsort(D, 1)[:, :5]
         out = []
         for i in range(len(gs)):
@@ -792,10 +1000,11 @@ def digits():
             d = int(votes.argmax())
             out.append((d, float(np.sqrt(max(0, D[i, idx[i, 0]]))), int(votes.max())))
         return out
+
     # 2. read every crop in four turns
     knn = {}
     for b0 in range(0, len(crops), 2000):
-        batch = crops[b0:b0 + 2000]
+        batch = crops[b0 : b0 + 2000]
         jobs = []
         for k, img, ng in batch:
             for t in range(4):
@@ -808,10 +1017,10 @@ def digits():
         res = classify(flat)
         i = 0
         for k, t, gs in jobs:
-            r = res[i:i + len(gs)]
+            r = res[i : i + len(gs)]
             i += len(gs)
             if r[0][0] == 0:
-                continue                                  # plot numbers never start with 0
+                continue  # plot numbers never start with 0
             txt = "".join(str(d) for d, _, _ in r)
             score = float(np.mean([dist for _, dist, _ in r]))
             v = min(vv for _, _, vv in r)
@@ -829,7 +1038,13 @@ def digits():
             best = None
             for t, (txt, sc) in v.items():
                 txt = txt.strip()
-                if txt and all(ch in "0123456789" for ch in txt) and len(txt) <= 4 and txt[0] != "0" and (best is None or sc > best[1]):
+                if (
+                    txt
+                    and all(ch in "0123456789" for ch in txt)
+                    and len(txt) <= 4
+                    and txt[0] != "0"
+                    and (best is None or sc > best[1])
+                ):
                     best = (int(txt), sc, int(t))
             if best and best[1] >= 0.6:
                 rp[int(k)] = best
@@ -840,8 +1055,10 @@ def digits():
         votes = {}
 
         def vote(v, w, how, t):
+            """Add weight w for reading v (how = which reader, t = turn) to this cell's votes."""
             e = votes.setdefault(v, [0.0, how, t])
             e[0] += w + (0.3 if len(str(v)) == ng else 0.0) * (e[0] == 0)
+
         if o and o["conf"] >= 50:
             vote(o["no"], o["conf"] / 100, "ocr" if o["conf"] >= 80 else "ocr-low", o["turn"])
         if q and q[2] >= 4 and q[1] < 3.2:
@@ -864,15 +1081,21 @@ def digits():
                 raw[k] = (int(fixed), raw[k][1])
                 n_one += 1
     print(f"digits: {n_one} readings with a narrow 1 read as 4 or 7, corrected")
-    alts = {k: {oc[k]["no"]} | {a[0] for a in oc[k].get("alt", [])} if k in oc else set() for k, _, _ in crops}
+    alts = {
+        k: {oc[k]["no"]} | {a[0] for a in oc[k].get("alt", [])} if k in oc else set()
+        for k, _, _ in crops
+    }
     for k, q in knn.items():
         alts.setdefault(k, set()).add(q[0])
     for k, r in rp.items():
         alts.setdefault(k, set()).add(r[0])
-    print(f"digits: {len(raw)} cells with a reading ({sum(1 for v in raw.values() if v[1] == 'glyphs')} from the recogniser)")
+    print(
+        f"digits: {len(raw)} cells with a reading ({sum(1 for v in raw.values() if v[1] == 'glyphs')} from the recogniser)"
+    )
     # 4. neighbours: cells touching each other
     from shapely.geometry import Polygon
     from shapely.strtree import STRtree
+
     cells_ = json.load(open(os.path.join(CACHE, "cells.json")))["cells"]
     polys = [Polygon(c["ring"]).convex_hull for c in cells_]
     tree = STRtree(polys)
@@ -883,16 +1106,19 @@ def digits():
     src = dict((k, v[1]) for k, v in raw.items())
 
     def consistent(k):
+        """Whether cell k's number is one more or one less than a neighbour's."""
         return k in num and any(j in num and abs(num[j] - num[k]) == 1 for j in nb[k])
 
     def similar(a, b):
+        """Whether two readings differ by at most one digit."""
         a, b = str(a), str(b)
         if a == b:
             return True
         if len(a) == len(b):
             return sum(x != y for x, y in zip(a, b)) <= 1
         s, l = (a, b) if len(a) < len(b) else (b, a)
-        return len(l) - len(s) == 1 and any(l[:i] + l[i + 1:] == s for i in range(len(l)))
+        return len(l) - len(s) == 1 and any(l[:i] + l[i + 1 :] == s for i in range(len(l)))
+
     good = {k for k in num if consistent(k)}
     print(f"digits: {len(good)} of {len(num)} readings have a neighbour numbered one up or down")
     text_cells = {k for k, _, _ in crops}
@@ -905,7 +1131,9 @@ def digits():
             for j in nb[k]:
                 if j in good:
                     for c in (num[j] - 1, num[j] + 1):
-                        if c > 0 and not any(num.get(i) == c and i in good for i in nb[j] if i != k):
+                        if c > 0 and not any(
+                            num.get(i) == c and i in good for i in nb[j] if i != k
+                        ):
                             votes[c] = votes.get(c, 0) + 1
             if not votes:
                 continue
@@ -941,9 +1169,11 @@ def digits():
         row_nb[k] = out_
 
     def support(k, n):
+        """How many neighbours in the row are numbered one away from n."""
         return sum(1 for j in row_nb[k] if j in num and abs(num[j] - n) == 1)
+
     n_pick = 0
-    for _ in range(3):                                   # the readers disagree: take the reading its row agrees with
+    for _ in range(3):  # the readers disagree: take the reading its row agrees with
         for k, votes in cand_of.items():
             if len(votes) < 2:
                 continue
@@ -956,8 +1186,21 @@ def digits():
                 turn_of[k] = votes[best][2]
                 good.add(k)
                 n_pick += 1
-    print(f"digits: {n_pick} cells where the readers disagreed took the reading their row agrees with")
-    conf = {"1": "47", "4": "1", "7": "1", "3": "8", "8": "3069", "5": "6", "6": "589", "0": "8", "9": "86", "2": "7"}
+    print(
+        f"digits: {n_pick} cells where the readers disagreed took the reading their row agrees with"
+    )
+    conf = {
+        "1": "47",
+        "4": "1",
+        "7": "1",
+        "3": "8",
+        "8": "3069",
+        "5": "6",
+        "6": "589",
+        "0": "8",
+        "9": "86",
+        "2": "7",
+    }
     rot = {"0": "0", "1": "1", "8": "8", "6": "9", "9": "6"}
     n_sw = n_fill = n_rot = 0
     # a number made only of 0 1 6 8 9 reads as a different number upside down: the numbers around it are printed the
@@ -969,7 +1212,11 @@ def digits():
         other = "".join(rot[ch] for ch in reversed(st))
         if other == st or other[0] == "0":
             continue
-        ts = [turn_of[j] for j in nb[k] if j in turn_of and not all(ch in rot for ch in str(num.get(j, "")))]
+        ts = [
+            turn_of[j]
+            for j in nb[k]
+            if j in turn_of and not all(ch in rot for ch in str(num.get(j, "")))
+        ]
         if len(ts) >= 2:
             maj = Counter(ts).most_common(1)[0][0]
             if (turn_of[k] - maj) % 4 == 2 and Counter(ts)[maj] >= 0.6 * len(ts):
@@ -980,21 +1227,23 @@ def digits():
         for k in text_cells:
             cur = num.get(k)
             here = support(k, cur) if cur else 0
-            if here >= 2 or (cur is not None and any(j in num and abs(num[j] - cur) == 2 for j in row_nb[k])):
-                continue                                  # (rows numbered in steps of two: 63, 65, 67)
+            if here >= 2 or (
+                cur is not None and any(j in num and abs(num[j] - cur) == 2 for j in row_nb[k])
+            ):
+                continue  # (rows numbered in steps of two: 63, 65, 67)
             cands = set()
             if cur:
                 st = str(cur)
                 for i, ch in enumerate(st):
                     for alt_ch in conf.get(ch, ""):
-                        cands.add(st[:i] + alt_ch + st[i + 1:])
+                        cands.add(st[:i] + alt_ch + st[i + 1 :])
                 if all(ch in rot for ch in st):
-                    cands.add("".join(rot[ch] for ch in reversed(st)))       # read upside down
+                    cands.add("".join(rot[ch] for ch in reversed(st)))  # read upside down
             ns = sorted(num[j] for j in row_nb[k] if j in num)
             for a_ in ns:
                 for b_ in ns:
                     if b_ - a_ == 2:
-                        cands.add(str(a_ + 1))                             # between n-1 and n+1 in its row
+                        cands.add(str(a_ + 1))  # between n-1 and n+1 in its row
             best = None
             for c_ in cands:
                 if not c_ or c_[0] == "0":
@@ -1008,28 +1257,44 @@ def digits():
                 else:
                     n_sw += 1
                 num[k] = best[0]
-                src[k] = "corrected by its neighbours" if cur else "between its neighbours in the row"
+                src[k] = (
+                    "corrected by its neighbours" if cur else "between its neighbours in the row"
+                )
                 good.add(k)
-    print(f"digits: {n_rot} numbers turned the same way up as their neighbours, {n_sw} corrected and {n_fill} unread numbers filled from the plots on both sides in the row")
+    print(
+        f"digits: {n_rot} numbers turned the same way up as their neighbours, {n_sw} corrected and {n_fill} unread numbers filled from the plots on both sides in the row"
+    )
     final = {}
     for k in text_cells:
         if k in num:
             final[k] = {"no": int(num[k]), "how": src.get(k, "ocr"), "checked": k in good}
     json.dump(final, open(os.path.join(CACHE, "numbers.json"), "w"))
-    print(f"digits: {len(final)} numbered cells, {sum(v['checked'] for v in final.values())} confirmed by a neighbour, "
-          f"{len(text_cells) - len(final)} cells with print left unnumbered")
+    print(
+        f"digits: {len(final)} numbered cells, {sum(v['checked'] for v in final.values())} confirmed by a neighbour, "
+        f"{len(text_cells) - len(final)} cells with print left unnumbered"
+    )
 
 
 # ------------------------------------------------------------------------------------------------
-CLASSES = {"purple": (184, 176, 216), "green": (184, 216, 168), "yellow": (248, 248, 144), "red": (220, 38, 28), "pink": (232, 152, 160)}
+CLASSES = {
+    "purple": (184, 176, 216),
+    "green": (184, 216, 168),
+    "yellow": (248, 248, 144),
+    "red": (220, 38, 28),
+    "pink": (232, 152, 160),
+}
 
 
 def colour_class(rgb):
+    """Name of the plan colour (school, mosque, park, ...) nearest to an RGB value, or 'other'."""
     best = min(CLASSES, key=lambda k: sum((a - b) ** 2 for a, b in zip(rgb, CLASSES[k])))
-    return best if sum((a - b) ** 2 for a, b in zip(rgb, CLASSES[best])) < 45 ** 2 else "other"
+    return best if sum((a - b) ** 2 for a, b in zip(rgb, CLASSES[best])) < 45**2 else "other"
 
 
 def write():
+    """Stage write: save the registered cells with their numbers, the street raster and the plot-
+    colour raster.
+    """
     data = json.load(open(os.path.join(CACHE, "cells.json")))
     nf = os.path.join(CACHE, "numbers.json")
     oc = json.load(open(nf)) if os.path.exists(nf) else {}
@@ -1037,8 +1302,12 @@ def write():
     for k, c in enumerate(data["cells"]):
         ring = np.array(c["ring"])
         lon, lat = to_ll(ring[:, 0], ring[:, 1])
-        rec = {"ring": [[round(float(a), 7), round(float(b), 7)] for a, b in zip(lon, lat)], "area_m2": c["area"], "colour": colour_class(c["rgb"]),
-               "rgb": c["rgb"]}
+        rec = {
+            "ring": [[round(float(a), 7), round(float(b), 7)] for a, b in zip(lon, lat)],
+            "area_m2": c["area"],
+            "colour": colour_class(c["rgb"]),
+            "rgb": c["rgb"],
+        }
         o = oc.get(str(k))
         if o:
             rec["number"] = o["no"]
@@ -1048,7 +1317,13 @@ def write():
     for c in data["sites"]:
         ring = np.array(c["ring"])
         lon, lat = to_ll(ring[:, 0], ring[:, 1])
-        sites.append({"ring": [[round(float(a), 7), round(float(b), 7)] for a, b in zip(lon, lat)], "area_m2": c["area"], "rgb": c["rgb"]})
+        sites.append(
+            {
+                "ring": [[round(float(a), 7), round(float(b), 7)] for a, b in zip(lon, lat)],
+                "area_m2": c["area"],
+                "rgb": c["rgb"],
+            }
+        )
     # drawn area of the plan (society land on the plan), registered
     drawn = np.asarray(Image.open(os.path.join(CACHE, "drawn_half.png"))) > 127
     drawn = ndi.binary_closing(drawn, iterations=6)
@@ -1056,16 +1331,18 @@ def write():
     if nh:
         hs = ndi.sum(np.ones_like(holes), holes, np.arange(1, nh + 1)) * (2 * MPP) ** 2
         small = np.zeros(nh + 1, bool)
-        small[1:] = hs < 20000                         # specks; a large hole (Motorway City) is not society land
+        small[1:] = hs < 20000  # specks; a large hole (Motorway City) is not society land
         drawn |= small[holes]
     cs, hier = cv2.findContours(drawn.astype(np.uint8), cv2.RETR_CCOMP, cv2.CHAIN_APPROX_SIMPLE)
 
     def ring_ll(c):
+        """A contour to a simplified lon/lat ring."""
         ap = cv2.approxPolyDP(c, 2.0, True)[:, 0, :].astype(float)
         gx, gy = GX0 + 2 * ap[:, 0] + 1, GY0 + 2 * ap[:, 1] + 1
         lon, lat = to_ll(gx, gy)
         return [[round(float(a), 7), round(float(b), 7)] for a, b in zip(lon, lat)]
-    rings = []                                          # polygons: [outer ring, hole rings ...]
+
+    rings = []  # polygons: [outer ring, hole rings ...]
     for i, c in enumerate(cs):
         if hier[0][i][3] != -1 or cv2.contourArea(c) * (2 * MPP) ** 2 < 5000:
             continue
@@ -1079,23 +1356,43 @@ def write():
     win = json.load(open(os.path.join(CACHE, "windows.json")))
     z = np.load(os.path.join(CACHE, "field.npz"))
     # road mask in plan pixels + the registration field: make_data samples it through the field
-    Image.open(os.path.join(CACHE, "road_half.png")).save(os.path.join(SRC, "emap_road.png"), optimize=True)
-    Image.open(os.path.join(CACHE, "plotcol_half.png")).save(os.path.join(SRC, "emap_plotcol.png"), optimize=True)
-    lay = {"about": "FDA City plan read from emap.pk (zoom-19 tiles, a redraw of the official FDA plan incl. Block X), "
-                    "registered piece by piece to the OpenStreetMap streets by tools/emap_plan.py",
-           "page": PAGE, "tile_url": TILE_URL, "zoom": Z, "m_per_px": round(MPP, 4),
-           "mosaic_origin_px": [GX0, GY0], "road_png": {"file": "emap_road.png", "px_per_cell": 2},
-           "plotcol_png": {"file": "emap_plotcol.png", "px_per_cell": 2},
-           "field": {"gxs": z["gxs"].tolist(), "gys": z["gys"].tolist(), "FX": np.round(z["FX"], 2).tolist(), "FY": np.round(z["FY"], 2).tolist(),
-                     "note": "shift of the plan in zoom-19 pixels: real position = plan pixel - shift"},
-           "registration": {"windows": len(win), "kept": sum(w["good"] for w in win)},
-           "drawn": rings, "cells": out, "sites": sites}
+    Image.open(os.path.join(CACHE, "road_half.png")).save(
+        os.path.join(SRC, "emap_road.png"), optimize=True
+    )
+    Image.open(os.path.join(CACHE, "plotcol_half.png")).save(
+        os.path.join(SRC, "emap_plotcol.png"), optimize=True
+    )
+    lay = {
+        "about": "FDA City plan read from emap.pk (zoom-19 tiles, a redraw of the official FDA plan incl. Block X), "
+        "registered piece by piece to the OpenStreetMap streets by tools/emap_plan.py",
+        "page": PAGE,
+        "tile_url": TILE_URL,
+        "zoom": Z,
+        "m_per_px": round(MPP, 4),
+        "mosaic_origin_px": [GX0, GY0],
+        "road_png": {"file": "emap_road.png", "px_per_cell": 2},
+        "plotcol_png": {"file": "emap_plotcol.png", "px_per_cell": 2},
+        "field": {
+            "gxs": z["gxs"].tolist(),
+            "gys": z["gys"].tolist(),
+            "FX": np.round(z["FX"], 2).tolist(),
+            "FY": np.round(z["FY"], 2).tolist(),
+            "note": "shift of the plan in zoom-19 pixels: real position = plan pixel - shift",
+        },
+        "registration": {"windows": len(win), "kept": sum(w["good"] for w in win)},
+        "drawn": rings,
+        "cells": out,
+        "sites": sites,
+    }
     json.dump(lay, open(os.path.join(SRC, "emap_layout.json"), "w"), separators=(",", ":"))
-    print(f"write: emap_layout.json with {len(out)} cells ({sum('number' in c for c in out)} numbered), {len(sites)} sites, {len(rings)} drawn areas, "
-          f"{os.path.getsize(os.path.join(SRC, 'emap_layout.json')) // 1024} KB")
+    print(
+        f"write: emap_layout.json with {len(out)} cells ({sum('number' in c for c in out)} numbered), {len(sites)} sites, {len(rings)} drawn areas, "
+        f"{os.path.getsize(os.path.join(SRC, 'emap_layout.json')) // 1024} KB"
+    )
 
 
 def main():
+    """Run the chosen stages in order (all by default)."""
     ap = argparse.ArgumentParser()
     ap.add_argument("--stages", default="fetch,cells,split,roads,register,ocr,rapid,digits,write")
     a = ap.parse_args()
