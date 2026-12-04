@@ -1,4 +1,4 @@
-"""Pictures of the real 3D map for the home and dashboard pages: public/img/hero-3d.jpg and layer-{real,cls,stat}.jpg.
+"""Pictures of the real 3D map for the home and dashboard pages: public/img/hero-3d.jpg and layer-{cls,stat}.jpg.
 
     npm run build && (cd dist && python -m http.server 8080)      # in one terminal
     python -I tools/make_previews.py                                # in another
@@ -18,7 +18,6 @@ CAM = """(a) => { const [lon, lat, dist, polar, az] = a; const K = 111320 * Math
 HIDE = """.s3d-mini,.s3d-pad,.s3d-compass,.leg,.fsb,.hint,#tip,.msw,#side,.s3d-labels,.cap{display:none!important}"""
 VIEWS = [  # file, layer, lon, lat, distance, polar, azimuth, size
     ('hero-3d', 'real', 73.0745, 31.5135, 520, 0.95, 0.75, (1200, 900)),
-    ('layer-real', 'real', 73.0728, 31.5158, 300, 0.9, 2.1, (1200, 760)),
     ('layer-cls', 'cls', 73.0740, 31.5140, 650, 0.85, 0.6, (1200, 760)),
     ('layer-stat', 'stat', 73.0740, 31.5140, 650, 0.85, 0.6, (1200, 760)),
 ]

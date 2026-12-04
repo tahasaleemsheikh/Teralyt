@@ -8,7 +8,7 @@ import { useSession, logout, HOME } from '../lib/auth.js';
 import { statusOf, statusSource } from '../lib/records.js';
 
 const scrollTo = id => e => { if (e) e.preventDefault(); const el = document.getElementById(id); if (el) el.scrollIntoView({ behavior: 'smooth' }); };
-const LAYERS = [['cls', 'Development', 'High / Medium / Low development of the area round each plot'], ['stat', 'Status', 'Available / Reserved / Sold (sample records)'], ['real', 'Realistic', 'Houses standing today on their real footprints']];
+const LAYERS = [['cls', 'Development', 'High / Medium / Low development of the area round each plot'], ['stat', 'Status', 'Available / Reserved / Sold (sample records)']];
 
 function Count({ n, suffix = '', on }) {
   const [v, setV] = useState(0);
