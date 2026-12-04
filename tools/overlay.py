@@ -10,6 +10,7 @@ Road centre lines are coloured by class (main red, service orange, road110 magen
 60 ft cyan, 40 ft yellow); paved carriageways are outlined white, verges green, medians and strips
 light green, plots thin black, the nalla blue. Tiles are cached in tools/source/cache/gsat and gmap.
 """
+
 import argparse
 import json
 import math
@@ -22,31 +23,53 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
 DATA = os.path.join(ROOT, "data")
 CACHE = os.path.join(HERE, "source", "cache")
-URL = {"sat": "https://mt1.google.com/vt/lyrs=s&x={x}&y={y}&z={z}", "map": "https://mt1.google.com/vt/lyrs=m&hl=en&x={x}&y={y}&z={z}",
-       "mapnl": "https://mt1.google.com/vt/lyrs=m&hl=en&x={x}&y={y}&z={z}&apistyle=s.e%3Al%7Cp.v%3Aoff"}   # mapnl: road map without labels
-COL = {"main": (255, 40, 40), "service": (255, 150, 0), "road110": (230, 0, 230), "divider": (40, 120, 255), "divider_half": (40, 120, 255),
-       "road85": (40, 120, 255), "collector": (0, 230, 230), "residential": (255, 230, 0), "roundabout": (255, 255, 255), "arterial": (160, 255, 160),
-       "highway": (140, 140, 140)}
+URL = {
+    "sat": "https://mt1.google.com/vt/lyrs=s&x={x}&y={y}&z={z}",
+    "map": "https://mt1.google.com/vt/lyrs=m&hl=en&x={x}&y={y}&z={z}",
+    "mapnl": "https://mt1.google.com/vt/lyrs=m&hl=en&x={x}&y={y}&z={z}&apistyle=s.e%3Al%7Cp.v%3Aoff",
+}  # mapnl: road map without labels
+COL = {
+    "main": (255, 40, 40),
+    "service": (255, 150, 0),
+    "road110": (230, 0, 230),
+    "divider": (40, 120, 255),
+    "divider_half": (40, 120, 255),
+    "road85": (40, 120, 255),
+    "collector": (0, 230, 230),
+    "residential": (255, 230, 0),
+    "roundabout": (255, 255, 255),
+    "arterial": (160, 255, 160),
+    "highway": (140, 140, 140),
+}
 
 
 def tile(base, z, x, y):
+    """One Google tile (satellite, road map, or road map without labels), cached on disk."""
     d = os.path.join(CACHE, {"sat": "gsat", "map": "gmap", "mapnl": "gmapnl"}[base])
     os.makedirs(d, exist_ok=True)
     p = os.path.join(d, f"{z}_{x}_{y}.{'jpg' if base == 'sat' else 'png'}")
     if not os.path.exists(p):
-        b = urllib.request.urlopen(urllib.request.Request(URL[base].format(z=z, x=x, y=y), headers={"User-Agent": "Mozilla/5.0"}), timeout=40).read()
+        b = urllib.request.urlopen(
+            urllib.request.Request(
+                URL[base].format(z=z, x=x, y=y), headers={"User-Agent": "Mozilla/5.0"}
+            ),
+            timeout=40,
+        ).read()
         open(p, "wb").write(b)
     return Image.open(p).convert("RGB")
 
 
 def gpx(lon, lat, z):
-    n = 256 * 2 ** z
+    """lon/lat to global pixel coordinates at zoom z."""
+    n = 256 * 2**z
     return (lon + 180) / 360 * n, (1 - math.asinh(math.tan(math.radians(lat))) / math.pi) / 2 * n
 
 
 def main():
+    """Draw the chosen data layers over the chosen base image round a point and save it."""
     ap = argparse.ArgumentParser()
-    ap.add_argument("lat", type=float); ap.add_argument("lon", type=float)
+    ap.add_argument("lat", type=float)
+    ap.add_argument("lon", type=float)
     ap.add_argument("--size", type=float, default=300)
     ap.add_argument("--z", type=int, default=19)
     ap.add_argument("--base", default="sat", choices=["sat", "map", "mapnl", "mix", "plan", "none"])
@@ -55,12 +78,15 @@ def main():
     ap.add_argument("--scale", type=float, default=1.0, help="resize the output by this factor")
     a = ap.parse_args()
     z = a.z
-    mpp = 156543.03392 * math.cos(math.radians(a.lat)) / 2 ** z
+    mpp = 156543.03392 * math.cos(math.radians(a.lat)) / 2**z
     half = a.size / 2 / mpp
     cx, cy = gpx(a.lon, a.lat, z)
     x0, y0, x1, y1 = cx - half, cy - half, cx + half, cy + half
-    W = int(x1 - x0); H = int(y1 - y0)
+    W = int(x1 - x0)
+    H = int(y1 - y0)
+
     def mosaic(base):
+        """The base image for the view, stitched from tiles."""
         im = Image.new("RGB", (W, H), (235, 235, 225))
         for tx in range(int(x0 // 256), int(x1 // 256) + 1):
             for ty in range(int(y0 // 256), int(y1 // 256) + 1):
@@ -73,9 +99,11 @@ def main():
                             print("tile failed", tx, ty, e)
         return im
 
-    if a.base == "mix":     # satellite with Google's road drawing laid over it at half strength
+    if a.base == "mix":  # satellite with Google's road drawing laid over it at half strength
         img = Image.blend(mosaic("sat"), mosaic("map"), 0.45)
-    elif a.base == "plan":  # the emap.pk plan tiles (zoom 19, cached by emap_plan.py; as published, not registered)
+    elif (
+        a.base == "plan"
+    ):  # the emap.pk plan tiles (zoom 19, cached by emap_plan.py; as published, not registered)
         img = Image.new("RGBA", (W, H), (235, 235, 225, 255))
         f = 2 ** (19 - z)
         for tx in range(int(x0 * f // 256), int(x1 * f // 256) + 1):
@@ -96,6 +124,7 @@ def main():
     lay = set(a.layers.split(","))
 
     def rings(g):
+        """All rings of a Polygon or MultiPolygon."""
         if g["type"] == "Polygon":
             return g["coordinates"]
         if g["type"] == "MultiPolygon":
@@ -103,10 +132,12 @@ def main():
         return []
 
     def load(n):
+        """Features of a data file (empty when the file is missing)."""
         p = os.path.join(DATA, n + ".geojson")
         return json.load(open(p, encoding="utf-8"))["features"] if os.path.exists(p) else []
 
     def inview(ring):
+        """Whether a ring is near the view (roughly, from a few of its points)."""
         xs = [P(c)[0] for c in ring[:: max(1, len(ring) // 8)]]
         ys = [P(c)[1] for c in ring[:: max(1, len(ring) // 8)]]
         return max(xs) > -200 and min(xs) < W + 200 and max(ys) > -200 and min(ys) < H + 200
@@ -123,7 +154,11 @@ def main():
             verge = f["properties"].get("kind") == "verge"
             for r in rings(f["geometry"]):
                 if inview(r):
-                    dr.line([P(c) for c in r], fill=(60, 220, 60, 200) if verge else (255, 255, 255, 230), width=1 if verge else 2)
+                    dr.line(
+                        [P(c) for c in r],
+                        fill=(60, 220, 60, 200) if verge else (255, 255, 255, 230),
+                        width=1 if verge else 2,
+                    )
     if "plots" in lay:
         for f in load("plots"):
             for r in rings(f["geometry"]):
@@ -145,9 +180,9 @@ def main():
                 for r in rings(f["geometry"]):
                     if inview(r):
                         dr.line([P(c) for c in r], fill=(0, 160, 255, 230), width=2)
-    if "svc" in lay:          # measured service roads (tools/service_roads.py), before make_data adds them
+    if "svc" in lay:  # measured service roads (tools/service_roads.py), before make_data adds them
         sp = os.path.join(HERE, "source", "service_roads.geojson")
-        for f in (json.load(open(sp, encoding="utf-8"))["features"] if os.path.exists(sp) else []):
+        for f in json.load(open(sp, encoding="utf-8"))["features"] if os.path.exists(sp) else []:
             pts = [P(c) for c in f["geometry"]["coordinates"]]
             dr.line(pts, fill=(255, 0, 255, 255), width=3)
     if "roads" in lay:
@@ -160,8 +195,16 @@ def main():
                 continue
             c = COL.get(f["properties"].get("class"), (255, 255, 0))
             dr.line(pts, fill=c + (255,), width=3)
-            dr.ellipse([pts[0][0] - 4, pts[0][1] - 4, pts[0][0] + 4, pts[0][1] + 4], outline=c + (255,), width=2)
-            dr.ellipse([pts[-1][0] - 4, pts[-1][1] - 4, pts[-1][0] + 4, pts[-1][1] + 4], outline=c + (255,), width=2)
+            dr.ellipse(
+                [pts[0][0] - 4, pts[0][1] - 4, pts[0][0] + 4, pts[0][1] + 4],
+                outline=c + (255,),
+                width=2,
+            )
+            dr.ellipse(
+                [pts[-1][0] - 4, pts[-1][1] - 4, pts[-1][0] + 4, pts[-1][1] + 4],
+                outline=c + (255,),
+                width=2,
+            )
     # scale bar 20 m
     L = 20 / mpp
     dr.rectangle([10, H - 22, 10 + L, H - 14], fill=(255, 255, 255, 230), outline=(0, 0, 0, 255))

@@ -1,0 +1,6 @@
+# Python style for tools/ (python -m ruff format tools)
+line-length = 100
+exclude = ["tools/source"]
+
+[format]
+quote-style = "preserve"

@@ -13,6 +13,7 @@ from data/roads.geojson), then run make_data again.
 
 usage: python -I tools/align_roads.py
 """
+
 import argparse
 import json
 import math
@@ -37,12 +38,18 @@ _tiles = {}
 
 
 def tile(x, y):
+    """One Google satellite tile at zoom Z (cached on disk) as an RGB array."""
     k = (x, y)
     if k in _tiles:
         return _tiles[k]
     p = os.path.join(CACHE, f"{Z}_{x}_{y}.jpg")
     if not os.path.exists(p):
-        d = urllib.request.urlopen(urllib.request.Request(URL.format(z=Z, x=x, y=y), headers={"User-Agent": "Mozilla/5.0"}), timeout=40).read()
+        d = urllib.request.urlopen(
+            urllib.request.Request(
+                URL.format(z=Z, x=x, y=y), headers={"User-Agent": "Mozilla/5.0"}
+            ),
+            timeout=40,
+        ).read()
         open(p, "wb").write(d)
     a = np.asarray(Image.open(p).convert("RGB")).astype(np.int16)
     if len(_tiles) > 400:
@@ -52,7 +59,8 @@ def tile(x, y):
 
 
 def gpx(lon, lat):
-    n = 256 * 2 ** Z
+    """lon/lat to global pixel coordinates at zoom Z."""
+    n = 256 * 2**Z
     return (lon + 180) / 360 * n, (1 - np.arcsinh(np.tan(np.radians(lat))) / np.pi) / 2 * n
 
 
@@ -69,16 +77,23 @@ def sample(lon, lat):
 
 
 def asphalt(rgb):
+    """Mask of asphalt-coloured pixels: grey, mid-bright, not reddish (excludes trees, grass and
+    brick).
+    """
     mx, mn = rgb.max(-1), rgb.min(-1)
     v = rgb.mean(-1)
-    return ((mx - mn) < 26) & (v > 95) & (v < 185) & ((rgb[..., 0] - rgb[..., 2]) < 15)     # (dark: trees, grass; pink: brick)
+    return (
+        ((mx - mn) < 26) & (v > 95) & (v < 185) & ((rgb[..., 0] - rgb[..., 2]) < 15)
+    )  # (dark: trees, grass; pink: brick)
 
 
 def shifts(line_xy, w, search=5.0, lanes=1):
-    """best sideways shift (m, to the left) every 20 m along a local-metre polyline; NaN where unclear.
-    lanes=2 (the boulevard's carriageways): once the asphalt band is found, the white dashed line between the two
-    lanes, where it shows clearly within 2 m of the band's centre, gives the centre more precisely (the band alone can
-    be pulled 1 to 2 m towards a service road or a paved strip beside it)."""
+    """best sideways shift (m, to the left) every 20 m along a local-metre polyline; NaN where
+    unclear. lanes=2 (the boulevard's carriageways): once the asphalt band is found, the white
+    dashed line between the two lanes, where it shows clearly within 2 m of the band's centre,
+    gives the centre more precisely (the band alone can be pulled 1 to 2 m towards a service road
+    or a paved strip beside it).
+    """
     P = np.array(line_xy, float)
     seg = np.diff(P, axis=0)
     L = np.hypot(*seg.T)
@@ -98,20 +113,25 @@ def shifts(line_xy, w, search=5.0, lanes=1):
         Y = c[1] + n[1] * T + u[1] * S
         lon, lat = ll_arr(X, Y)
         rgb = sample(lon, lat)
-        a = asphalt(rgb).mean(0)                            # asphalt share across the road
+        a = asphalt(rgb).mean(0)  # asphalt share across the road
         best, bo = -1, None
         for o in np.arange(-search, search + 1e-6, 0.25):
             inside = (ts >= o - w / 2) & (ts <= o + w / 2)
-            flank = ((ts >= o - w / 2 - 2.5) & (ts < o - w / 2)) | ((ts > o + w / 2) & (ts <= o + w / 2 + 2.5))
+            flank = ((ts >= o - w / 2 - 2.5) & (ts < o - w / 2)) | (
+                (ts > o + w / 2) & (ts <= o + w / 2 + 2.5)
+            )
             sc = a[inside].mean() - 0.7 * a[flank].mean()
             if sc > best:
                 best, bo = sc, o
         cover = a[(ts >= bo - w / 2) & (ts <= bo + w / 2)].mean()
         if lanes == 2 and cover > 0.55:
             # paint: clearly brighter than this road's own asphalt, and grey (at 0.25 m a dash is a blurred line)
-            v = rgb.mean(-1); asp = asphalt(rgb)
+            v = rgb.mean(-1)
+            asp = asphalt(rgb)
             med = np.median(v[asp]) if asp.any() else 130.0
-            pt = ((v > med + 28) & ((rgb.max(-1) - rgb.min(-1)) < 36)).mean(0)   # the 13 m along the road catch a dash
+            pt = ((v > med + 28) & ((rgb.max(-1) - rgb.min(-1)) < 36)).mean(
+                0
+            )  # the 13 m along the road catch a dash
             win = np.where(np.abs(ts - bo) <= 2.0)[0]
             k = win[np.argmax(pt[win])]
             base = np.median(pt[win])
@@ -122,20 +142,33 @@ def shifts(line_xy, w, search=5.0, lanes=1):
 
 
 def ll_arr(X, Y):
+    """Local metres (x east, y north) to lon/lat arrays."""
     from make_data import LON0, LAT0, KX, KY
+
     return LON0 + X / KX, LAT0 + Y / KY
 
 
 def main():
+    """Measure each main road's sideways offset on the imagery and write
+    tools/source/road_offsets.json.
+    """
     ap = argparse.ArgumentParser()
     ap.parse_args()
     os.makedirs(CACHE, exist_ok=True)
     cls_of = {}
-    for f in json.load(open(os.path.join(ROOT, "data", "roads.geojson"), encoding="utf-8"))["features"]:
+    for f in json.load(open(os.path.join(ROOT, "data", "roads.geojson"), encoding="utf-8"))[
+        "features"
+    ]:
         p = f["properties"]
         if p.get("osm_id") and p["class"] in CLASSES:
             cls_of[p["osm_id"]] = p["class"]
-    osm = {e["id"]: e for e in json.load(open(os.path.join(SRC, "osm_fda_area.json"), encoding="utf-8"))["elements"] if e.get("tags", {}).get("highway")}
+    osm = {
+        e["id"]: e
+        for e in json.load(open(os.path.join(SRC, "osm_fda_area.json"), encoding="utf-8"))[
+            "elements"
+        ]
+        if e.get("tags", {}).get("highway")
+    }
     res = {}
     report = []
     for wid, cls in sorted(cls_of.items()):
@@ -157,7 +190,7 @@ def main():
         # smooth along the way: running median over 7 stations, then fill the gaps by interpolation
         oo = o.copy()
         for i in range(len(o)):
-            win = o[max(0, i - 3):i + 4]
+            win = o[max(0, i - 3) : i + 4]
             win = win[~np.isnan(win)]
             oo[i] = np.median(win) if len(win) >= 3 else np.nan
         good = ~np.isnan(oo)
@@ -178,7 +211,9 @@ def main():
     for r in report:
         print(f"  way {r[0]} {r[1]:13s} {r[2]:5d} m, {r[3]:3d} clear stations: shift {r[4]}")
     moved = [abs(np.median([q[1] for q in v])) for v in res.values()]
-    print(f"align_roads: {len(res)} ways shifted (median {np.median(moved):.1f} m, max {max(moved):.1f} m) of {len(report)} measured")
+    print(
+        f"align_roads: {len(res)} ways shifted (median {np.median(moved):.1f} m, max {max(moved):.1f} m) of {len(report)} measured"
+    )
 
 
 if __name__ == "__main__":
