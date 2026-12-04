@@ -31,18 +31,16 @@ const TOUR = [
   ['FDA City Hospital', 'lm', 'The Area for FDA City Homes has a hospital, sports complex, public building, school and playground E-6.'],
   ['Metro Store', null, 'At the main entrance from Sargodha Road stands the Metro store, shown on the official plan.']
 ];
-const CES = 'https://cesium.com/downloads/cesiumjs/releases/1.119/Build/Cesium/';
-const loadScript = src => new Promise((res, rej) => { const s = document.createElement('script'); s.src = src; s.onload = res; s.onerror = rej; document.head.appendChild(s); });
 const FS_IN = <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5" /></svg>;
 const FS_OUT = <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><path d="M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5" /></svg>;
 
-function Idle({ model, view, ready }) {
+function Idle({ model, ready }) {
   return (<>
     <h3>Select a plot or building</h3>
     <p className="mut">Click any plot, mosque, school, park or other building on the map, or search above, to see its details.</p>
     <div className="prov"><span><b>Society</b> FDA City, Faisalabad</span><span><b>Plots</b> {ready ? model.plots.length.toLocaleString() : '…'}</span><span><b>Landmarks</b> {ready ? model.landmarks.length : '…'}</span><span><b>Blocks</b> A–F and X</span></div>
-    {view === 'model' && <><p className="mut" style={{ margin: '14px 0 0', fontSize: 12.5 }}>Quick tour</p>
-      <div className="lmchips">{QUICK.map(([q, t]) => <button key={q} onClick={() => { const r = model && model.search(q).find(x => x.lm); if (r) model.selectLandmark(r.lm); }}>{t}</button>)}</div></>}
+    <p className="mut" style={{ margin: '14px 0 0', fontSize: 12.5 }}>Quick tour</p>
+      <div className="lmchips">{QUICK.map(([q, t]) => <button key={q} onClick={() => { const r = model && model.search(q).find(x => x.lm); if (r) model.selectLandmark(r.lm); }}>{t}</button>)}</div>
   </>);
 }
 
@@ -95,17 +93,17 @@ function BlockPanel({ b, model, onRefresh }) {
 export default function MapPage() {
   useTitle('3D map');
   const [q] = useSearchParams();
-  const modelEl = useRef(null), cesEl = useRef(null), stageRef = useRef(null), tipRef = useRef(null);
-  const modelRef = useRef(null), earthRef = useRef(null), viewRef = useRef('model'), tourRef = useRef(null), tourNext = useRef(null);
+  const modelEl = useRef(null), stageRef = useRef(null), tipRef = useRef(null);
+  const modelRef = useRef(null), tourRef = useRef(null), tourNext = useRef(null);
   const ov = useStatusOverrides();
-  const [view, setView] = useState('model'), [layer] = useState(LAYERS.some(l => l[0] === q.get('layer')) ? q.get('layer') : 'real');
+  const [layer] = useState(LAYERS.some(l => l[0] === q.get('layer')) ? q.get('layer') : 'real');
   const [st, setSt] = useState({ state: 'loading', msg: 'Starting 3D view…' }), [ready, setReady] = useState(false);
   const [panel, setPanel] = useState(null), [, bump] = useState(0);
-  const [time, setTimeS] = useState('day'), [ground, setGround] = useState('plan');
+  const [time, setTimeS] = useState('day');
   const [sizes, setSizes] = useState(SIZES.map(s => s[0])), [stats, setStats] = useState(STS), [count, setCount] = useState('');
   const [fs, setFs] = useState(false), [pseudo, setPseudo] = useState(false), [cap, setCap] = useState(null), [touring, setTouring] = useState(false);
   const [mq, setMq] = useState(''), [res, setRes] = useState(null);
-  const active = () => (viewRef.current === 'earth' && earthRef.current ? earthRef.current : modelRef.current);
+  const active = () => modelRef.current;
   const status = (state, msg) => setSt({ state, msg });
 
   // ---- create the 3D model once; dispose it when the page is left ----
@@ -113,16 +111,14 @@ export default function MapPage() {
     if (window.TerralytBG) window.TerralytBG.paused = true;              // free the GPU for the map
     const pick = p => setPanel(p ? { kind: 'pick', p } : null);
     const hover = (p, pos) => { const t = tipRef.current; if (!t) return; if (!p || !pos) { t.hidden = true; return; } t.hidden = false; t.textContent = p.landmark ? p.name : p.plot_no + ' · ' + p.status + ' · ' + p.dev_class; t.style.left = pos.x + 'px'; t.style.top = pos.y + 'px'; };
-    const model = Society3D(modelEl.current, { audit: q.get('audit') === '1', quality: q.get('quality') || 'medium', onPick: pick, onHover: hover, onBlock: b => setPanel({ kind: 'block', b }), onStatus: (s, m) => { if (viewRef.current === 'model') status(s, m); }, layer });
+    const model = Society3D(modelEl.current, { audit: q.get('audit') === '1', quality: q.get('quality') || 'medium', onPick: pick, onHover: hover, onBlock: b => setPanel({ kind: 'block', b }), onStatus: status, layer });
     modelRef.current = model; window.__map = model;
     model.ready.then(() => {
       setReady(true);
       const t = q.get('time'); if (TIMES.includes(t) && t !== 'day') { model.setTime(t); setTimeS(t); }
-      if (q.get('ground') === 'satellite') model.setGround('satellite').then(g => setGround(g));
       const id = q.get('id'), pn = q.get('plot'), lm = q.get('lm'), blk = q.get('block');
       if (id) model.select(id); else if (pn) { const r = model.search(pn); if (r[0] && r[0].id != null) model.select(r[0].id); } else if (lm) model.selectLandmark(lm); else if (blk) { model.flyToBlock(blk); setPanel({ kind: 'block', b: model.blockStats(blk) }); }
-      else if (model.intro && !q.get('view')) model.intro();          // opening flight down to the society
-      if (q.get('view') === 'earth') switchView('earth');
+      else if (model.intro) model.intro();          // opening flight down to the society
     }).catch(() => {});
     const onKey = e => {
       if (e.target && e.target.closest && e.target.closest('input,textarea,select')) return;
@@ -136,8 +132,7 @@ export default function MapPage() {
       removeEventListener('keydown', onKey); document.removeEventListener('fullscreenchange', onFs); document.removeEventListener('webkitfullscreenchange', onFs);
       tourRef.current = null;
       if (model.dispose) model.dispose();
-      if (earthRef.current && earthRef.current.destroy) earthRef.current.destroy();
-      modelRef.current = null; earthRef.current = null; window.__map = null;
+      modelRef.current = null; window.__map = null;
       if (window.TerralytBG) window.TerralytBG.paused = false;
     };
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
@@ -150,28 +145,7 @@ export default function MapPage() {
   // the size of the map changes with full screen
   useEffect(() => { const m = modelRef.current; if (m && m.resize) setTimeout(() => m.resize(), 50); }, [fs, pseudo]);
 
-  async function openEarth() {
-    if (earthRef.current) return earthRef.current;
-    status('loading', 'Loading CesiumJS…');
-    window.CESIUM_BASE_URL = CES;
-    const l = document.createElement('link'); l.rel = 'stylesheet'; l.href = CES + 'Widgets/widgets.css'; document.head.appendChild(l);
-    try { if (!window.Cesium) await loadScript(CES + 'Cesium.js'); } catch (e) { status('error', 'CesiumJS did not load from the CDN. Check the internet connection.'); return null; }
-    // Cesium ion token: VITE_CESIUM_TOKEN in .env.local (git-ignored); without one the map uses OpenStreetMap tiles on flat ground
-    if (!window.TERRALYT_CONFIG) window.TERRALYT_CONFIG = { cesiumToken: import.meta.env.VITE_CESIUM_TOKEN || '' };
-    const { Map3D } = await import('../map/map3d.js');
-    const earth = Map3D(cesEl.current, { onPick: p => setPanel(p ? { kind: 'pick', p } : null), onHover: () => {}, onStatus: (s, m) => { if (viewRef.current === 'earth') status(s, m); }, layer: layer === 'real' || layer === 'size' ? 'cls' : layer });
-    earthRef.current = earth; window.__earth = earth;
-    return earth;
-  }
-  async function switchView(v) {
-    if (v === viewRef.current) return;
-    viewRef.current = v; setView(v); if (tipRef.current) tipRef.current.hidden = true;
-    if (v !== 'model' && tourRef.current) stopTour();
-    if (v === 'earth') { const e = await openEarth(); if (e) e.ready.then(() => { status('ready'); e.setLayer(layer === 'real' || layer === 'size' ? 'cls' : layer); const s = modelRef.current && modelRef.current.selected; if (s && s.plot) e.select(s.plot); }).catch(() => {}); }
-    else { const m = modelRef.current; status(m.rendered() ? 'ready' : 'loading', 'Building 3D model…'); setTimeout(() => m.resize(), 30); setPanel(null); }
-  }
   const pickTime = t => { if (t === time || !modelRef.current) return; modelRef.current.setTime(t); setTimeS(t); };
-  const toggleGround = async () => { const g = await modelRef.current.setGround(ground !== 'satellite' ? 'satellite' : 'plan'); setGround(g); };
   const applyFilter = (sz, stt) => { const n = modelRef.current.setFilter({ sizes: sz.length === 4 ? null : new Set(sz), statuses: stt.length === 4 ? null : new Set(stt) }); setCount(sz.length < 4 || stt.length < 4 ? '· ' + n.toLocaleString() + ' plots match' : ''); };
   const toggleSize = s => { const n = sizes.includes(s) ? sizes.filter(x => x !== s) : [...sizes, s]; setSizes(n); applyFilter(n, stats); };
   const toggleSt = s => { const n = stats.includes(s) ? stats.filter(x => x !== s) : [...stats, s]; setStats(n); applyFilter(sizes, n); };
@@ -196,10 +170,9 @@ export default function MapPage() {
   }, []);
   // search inside the map (its own plots and facilities)
   const doSearch = v => { setMq(v); const a = active(); if (!a || !a.plots || !a.plots.length || !v.trim()) { setRes(null); return; } setRes(a.search(v.trim())); };
-  const jumpBlock = b => { const a = active(); if (!a) return; a.flyToBlock(b); if (a === modelRef.current) setPanel({ kind: 'block', b: modelRef.current.blockStats(b) }); };
+  const jumpBlock = b => { const a = active(); if (!a) return; a.flyToBlock(b); setPanel({ kind: 'block', b: modelRef.current.blockStats(b) }); };
   const goRes = r => { setRes(null); const a = active(); if (r.id != null) a.select(r.id); else if (r.lm != null && a.selectLandmark) a.selectLandmark(r.lm); else if (r.block) a.flyToBlock(r.block); };
 
-  const legKey = view === 'earth' && (layer === 'real' || layer === 'size') ? 'cls' : layer;
   const searchBox = (
     <div className="sw msw">
       <input value={mq} placeholder="Find plot (B-12), block, mosque, school, park D-3, or lat, lon" autoComplete="off" onChange={e => doSearch(e.target.value)}
@@ -210,7 +183,7 @@ export default function MapPage() {
   const side = (
     <div className={'card' + (panel ? ' sel' : '')} id="side">
       <div className="jb"><span>Jump to block</span><div>{BLOCKS.map(b => <button key={b} className={panel && panel.kind === 'block' && panel.b && panel.b.block === b ? 'on' : ''} title={'Fly to Block ' + b + ' and show its figures'} onClick={() => jumpBlock(b)}>{b}</button>)}</div></div>
-      {!panel && <Idle model={modelRef.current} view={view} ready={ready} />}
+      {!panel && <Idle model={modelRef.current} ready={ready} />}
       {panel && panel.kind === 'pick' && <Details p={panel.p} />}
       {panel && panel.kind === 'block' && <BlockPanel b={panel.b} model={modelRef.current} onRefresh={() => bump(x => x + 1)} />}
     </div>
@@ -219,28 +192,22 @@ export default function MapPage() {
     <AppShell wide>
       <h1>FDA City · 3D map</h1>
       <p className="mut">Left-drag to pan, scroll to zoom. To turn and tilt: right-drag, Shift + drag, the arrow keys, or the buttons under the compass. Click any plot or building for details. Press F or the ⛶ button for full screen.</p>
-      <div className="vt" role="tablist"><button className={view === 'model' ? 'act' : ''} role="tab" onClick={() => switchView('model')}>3D society model</button><button className={view === 'earth' ? 'act' : ''} role="tab" onClick={() => switchView('earth')}>Real-world map (CesiumJS)</button></div>
       <div className="tools">
-        {view === 'model' && <>
-          <div className="seg" role="radiogroup" aria-label="Time of day">{TIMES.map(t => <button key={t} role="radio" aria-checked={time === t} className={time === t ? 'on' : ''} title={'Show the society ' + (t === 'day' ? 'by day' : 'in the ' + t)} onClick={() => pickTime(t)}>{TICON[t]} {TLAB[t]}</button>)}</div>
-          <button className={'btn ' + (ground === 'satellite' ? 'act' : 'o')} title="Show today's satellite photo under the plan" onClick={toggleGround}>{ground === 'satellite' ? '3D model ground' : 'Satellite photo'}</button>
-          <button className={'btn ' + (touring ? 'act' : 'o')} title="Fly through the main places of FDA City" onClick={runTour}>{touring ? '■ Stop tour' : '▶ Tour'}</button>
-        </>}
+        <div className="seg" role="radiogroup" aria-label="Time of day">{TIMES.map(t => <button key={t} role="radio" aria-checked={time === t} className={time === t ? 'on' : ''} title={'Show the society ' + (t === 'day' ? 'by day' : 'in the ' + t)} onClick={() => pickTime(t)}>{TICON[t]} {TLAB[t]}</button>)}</div>
+        <button className={'btn ' + (touring ? 'act' : 'o')} title="Fly through the main places of FDA City" onClick={runTour}>{touring ? '■ Stop tour' : '▶ Tour'}</button>
         <button className="btn o" onClick={() => active().reset()}>Reset view</button>
         <button className="btn o" aria-label="Zoom in" onClick={() => active().zoomIn()}>+</button><button className="btn o" aria-label="Zoom out" onClick={() => active().zoomOut()}>−</button>
         {!fs && searchBox}
       </div>
-      {view === 'model' && <div className="flt">Show {SIZES.map(([s, c]) => <button key={s} className={'chip2' + (sizes.includes(s) ? ' on' : '')} onClick={() => toggleSize(s)}><i style={{ background: c }} />{s}</button>)}<span className="sep" />{STS.map(s => <button key={s} className={'chip2' + (stats.includes(s) ? ' on' : '')} onClick={() => toggleSt(s)}>{s}</button>)}<span>{count}</span></div>}
+      <div className="flt">Show {SIZES.map(([s, c]) => <button key={s} className={'chip2' + (sizes.includes(s) ? ' on' : '')} onClick={() => toggleSize(s)}><i style={{ background: c }} />{s}</button>)}<span className="sep" />{STS.map(s => <button key={s} className={'chip2' + (stats.includes(s) ? ' on' : '')} onClick={() => toggleSt(s)}>{s}</button>)}<span>{count}</span></div>
       <div className="grid mapgrid">
         <div className={'stage' + (fs ? ' fs' : '') + (pseudo ? ' pseudo' : '')} id="stage" ref={stageRef}>
-          <div id="model" ref={modelEl} hidden={view !== 'model'} />
-          <div id="cesium" ref={cesEl} hidden={view !== 'earth'} />
+          <div id="model" ref={modelEl} />
           <div className={'st ' + st.state} id="st" hidden={st.state === 'ready'}>{st.state === 'error' ? <div><b>3D map unavailable</b>{st.msg}</div> : <div><span className="sp" />{st.msg}</div>}</div>
           <div id="tip" ref={tipRef} hidden />
-          {view === 'model' && <span className="hint" id="hint">{ground === 'satellite' ? 'Plan over today\'s satellite photo' : 'Plots and numbers from the FDA City plan, fitted to the real streets · houses and road widths from satellite imagery'}</span>}
-          {view === 'model' && ground === 'satellite' && <div className="attr" id="attr">Satellite imagery © Esri, Maxar, Earthstar Geographics</div>}
+          <span className="hint" id="hint">Plots and numbers from the FDA City plan, fitted to the real streets · houses and road widths from satellite imagery</span>
           {cap && <div className="cap" id="cap"><b>{cap.i + 1} / {TOUR.length} · {cap.name}</b>{cap.text}<div className="row"><button onClick={() => tourNext.current && tourNext.current()}>Next</button><button onClick={stopTour}>Stop</button></div></div>}
-          <div className="leg" id="lg">{LG[legKey].map(([c, t]) => <span key={t}><i style={{ background: c }} />{t}</span>)}</div>
+          <div className="leg" id="lg">{LG[layer].map(([c, t]) => <span key={t}><i style={{ background: c }} />{t}</span>)}</div>
           <button className="fsb" id="fsb" title={fs ? 'Exit full screen (Esc)' : 'Full screen (F)'} aria-label={fs ? 'Exit full screen (Esc)' : 'Full screen (F)'} onClick={toggleFullscreen}>{fs ? FS_OUT : FS_IN}</button>
           {fs && searchBox}
           {fs && side}

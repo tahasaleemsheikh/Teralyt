@@ -21,9 +21,9 @@ The project is initially scoped around a single pilot housing society in Pakista
 - Support location-based property exploration.
 
 ### 2. Interactive 3D Geospatial Visualization
-- Explore housing societies through an interactive 3D map powered by CesiumJS.
-- Visualize society boundaries, plot geometries, roads, terrain, and surrounding areas.
-- Switch between available satellite, road, and analytical map layers.
+- Explore housing societies through an interactive 3D map built with three.js.
+- Visualize society boundaries, plot geometries, roads, houses, facilities and the storm drain.
+- Switch between realistic, development, plot status, built / vacant and plot size layers.
 - Navigate the map through zooming, panning, and rotation.
 
 ### 3. AI-Based Development Classification
@@ -69,7 +69,6 @@ The proposed system uses the following technologies:
 |---|---|
 | React.js (Vite) | Frontend development and interactive user interfaces |
 | three.js | Detailed 3D model of the society (plots, houses, facilities) |
-| CesiumJS | Interactive 3D geospatial visualization |
 | Python | Geospatial processing and machine learning |
 | scikit-learn | Machine learning model development and evaluation |
 | FastAPI | Backend API development and model-serving endpoints |
@@ -137,8 +136,6 @@ npm run build        # production build in dist/ (the site and its map data)
 ```
 
 Pages: home `#/`, 3D map `#/map`, search `#/search`, plot details `#/plot/<id>`, trends `#/trends`, log in `#/login`. The End User, Society Head and System Administrator dashboards open after logging in; until the backend is connected, accounts and changes are kept in the browser and three demo accounts exist (`user@terralyt.pk`, `head@terralyt.pk`, `admin@terralyt.pk`, password `Terralyt@2026`).
-
-**Optional:** a Cesium ion token for the Real-world map tab, in a file `.env.local`: `VITE_CESIUM_TOKEN=...`. Without it the tab uses OpenStreetMap tiles on flat ground.
 
 **Live site:** https://tahasaleemsheikh.github.io/Teralyt/. Every push to `main` is built and published by `.github/workflows/deploy.yml`. In the repository settings, Pages must use the source "GitHub Actions".
 

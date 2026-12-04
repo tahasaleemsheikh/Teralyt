@@ -17,7 +17,7 @@ import { ShDashboard, ShStatus, ShRecords } from './pages/Society.jsx';
 import { AdminDashboard, AdminData, AdminSystem } from './pages/Admin.jsx';
 import NotFound from './pages/NotFound.jsx';
 
-// the 3D map (three.js, CesiumJS) is loaded only when its page is opened
+// the 3D map (three.js) is loaded only when its page is opened
 const MapPage = lazy(() => import('./pages/MapPage.jsx'));
 const MapLoading = () => <AppShell wide><Spinner text="Loading the 3D map…" /></AppShell>;
 

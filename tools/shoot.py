@@ -29,7 +29,7 @@ with sync_playwright() as p:
     pg.on("console", lambda m: msgs.append(f"[{m.type}] {m.text[:300]}"))
     pg.on("pageerror", lambda e: msgs.append(f"[pageerror] {str(e)[:300]}"))
     pg.on("requestfailed", lambda r: msgs.append(f"[reqfail] {r.url[:120]} {r.failure}"))
-    pg.goto(a.url, wait_until="domcontentloaded", timeout=120000)   # Cesium (4.8 MB) may load slowly from the CDN
+    pg.goto(a.url, wait_until="domcontentloaded", timeout=120000)
     t0 = time.time()
     state = "timeout"
     while time.time() - t0 < a.timeout:
