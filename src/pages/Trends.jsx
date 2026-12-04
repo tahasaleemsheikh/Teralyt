@@ -1,7 +1,7 @@
 import { useMemo } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import AppShell from '../components/AppShell.jsx';
-import TrendChart, { INDICATORS, SAMPLE, project } from '../components/TrendChart.jsx';
+import TrendChart, { INDICATORS, sampleSeries, project, DEV_MEDIUM, DEV_HIGH } from '../components/TrendChart.jsx';
 import { Spinner, ErrorBox, useAsync, useTitle, fmtNum } from '../components/ui.jsx';
 import { loadPlots, BLOCKS } from '../lib/data.js';
 
@@ -9,10 +9,10 @@ export default function Trends() {
   useTitle('Trends & forecast');
   const [q, setQ] = useSearchParams();
   const [db, err] = useAsync(loadPlots);
-  const ind = Math.max(0, INDICATORS.findIndex(x => x.key === (q.get('ind') || 'built'))), I = INDICATORS[ind];
+  const ind = Math.max(0, INDICATORS.findIndex(x => x.key === (q.get('ind') || 'pop'))), I = INDICATORS[ind];
   const id = +(q.get('id') || 0), blk = q.get('blk') || '';
   const plot = db && id ? db.byId.get(id) : null;
-  const scope = plot ? `Plot ${plot.no} and the area round it` : blk ? `Block ${blk}` : 'FDA City (whole society)';
+  const scope = plot ? `Plot ${plot.no} and the plots within 150 m` : blk ? `Block ${blk}` : 'FDA City (whole society)';
   const set = (k, v) => { const n = new URLSearchParams(q); if (v) n.set(k, v); else n.delete(k); if (k === 'blk') n.delete('id'); setQ(n, { replace: true }); };
   // real today: share of plots with a house (building footprints, 2023), per block and for the society
   const real = useMemo(() => {
@@ -22,11 +22,19 @@ export default function Trends() {
     const tot = db.list.length, built = db.list.filter(p => p.built).length;
     return { by, tot, built };
   }, [db]);
-  const h = SAMPLE[I.key], pr = project(h);
+  // the area the sample series are scaled to: plots and houses standing today (real counts)
+  const area = useMemo(() => {
+    if (!db) return undefined;
+    let ps = db.list;
+    if (plot) { const kx = 111320 * Math.cos(plot.lat * Math.PI / 180); ps = ps.filter(p => Math.hypot((p.lon - plot.lon) * kx, (p.lat - plot.lat) * 110540) <= 150); }
+    else if (blk) ps = ps.filter(p => p.blk === blk);
+    return { plots: ps.length, houses: ps.filter(p => p.built).length, key: plot ? plot.blk : blk || 'society', commercial: plot && plot.size === 'Commercial' };
+  }, [db, plot, blk]);
+  const h = sampleSeries(I.key, area), pr = project(h);
   return (
     <AppShell>
       <h1>Historical trends &amp; 5-year forecast</h1>
-      <p className="mut">How built up the society is, how green, and where it may be in 2030. Choose what to look at.</p>
+      <p className="mut">Population, price per marla and development class for the whole society, a block or one plot, and where they may be in 2030.</p>
       <div className="card">
         <div className="filters">
           <div><label htmlFor="t-ind">Indicator</label><select id="t-ind" value={I.key} onChange={e => set('ind', e.target.value)}>{INDICATORS.map(x => <option key={x.key} value={x.key}>{x.label}</option>)}</select></div>
@@ -34,9 +42,11 @@ export default function Trends() {
             <option value="">Whole society</option>{BLOCKS.map(b => <option key={b} value={b}>Block {b}</option>)}{plot && <option value="plot">Plot {plot.no}</option>}</select></div>
         </div>
         <h3 style={{ marginTop: 6 }}>{I.label} · {scope}</h3>
-        <div className="samplebar"><b>Sample values.</b> The development model (satellite history 2016 to 2025 and the 5-year forecast) is not connected yet; this chart shows how its results will appear.</div>
-        <TrendChart key={I.key + blk + id} series={h} fmt={I.fmt} />
-        <div className="fst"><div><b>{I.fmt(h[6])}</b><span>Observed 2025</span></div><div><b>{I.fmt(pr.f[4])}</b><span>Estimate 2030</span></div><div><b>± {ind ? (pr.sp * 5).toFixed(2) : Math.round(pr.sp * 5) + ' pts'}</b><span>Uncertainty by 2030</span></div></div>
+        <div className="samplebar"><b>Sample values.</b> The prediction model (population, price and development class, with the 5-year forecast) is not trained yet; this chart shows how its results will appear. The values are scaled to the houses standing in this area today but are not real figures.</div>
+        <TrendChart key={I.key + blk + id} series={h} fmt={I.fmt} bands={I.bands} range={I.range} />
+        <div className="fst"><div><b>{I.fmt(h[6])}</b><span>Observed 2025</span></div><div><b>{I.fmt(pr.f[4])}</b><span>Estimate 2030</span></div><div><b>± {I.delta(pr.sp * 5)}</b><span>Uncertainty by 2030</span></div>{I.key === 'price' && plot && plot.marla ? <div><b>{I.fmt(pr.f[4] * plot.marla)}</b><span>Whole plot ({plot.marla} marla) in 2030, estimate</span></div> : null}</div>
+        {I.key === 'dev' && <p className="mut small">Class from the share of plots with a house standing on them: Low under {DEV_MEDIUM}%, Medium {DEV_MEDIUM} to {DEV_HIGH}%, High {DEV_HIGH}% and over (the same rule as the map).</p>}
+        {I.key === 'pop' && <p className="mut small">Residents assumed at about 6.4 per house.</p>}
         <span className="b High">Observed 2019–2025</span> <span className="b Medium">Forecast 2026–2030 (model estimate)</span>
       </div>
       <div className="note"><b>Model estimate, not a guarantee.</b> The shaded band shows the uncertainty range and widens further into the future.</div>
