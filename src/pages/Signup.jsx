@@ -1,15 +1,16 @@
 /**
  * Signup.jsx: the sign up page.
  *
- * Creates an End User account (logged in at once) or a Society Head account (waits for an
- * administrator's approval), with checks on every field and a password strength meter.
+ * Creates an End User account or a Society Head account (waits for an administrator's approval),
+ * with checks on every field and a password strength meter. With the backend, a 6-digit code is
+ * emailed and must be entered before the first log in; without it, End Users are logged in at once.
  */
 import { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useTitle } from '../components/ui.jsx';
 import { AuthFrame } from './Login.jsx';
 import { BASE } from '../lib/data.js';
-import { signup, passwordProblem, HOME } from '../lib/auth.js';
+import { signup, verifyEmail, passwordProblem, HOME } from '../lib/auth.js';
 
 /** The sign up page. */
 export default function Signup() {
@@ -26,6 +27,11 @@ export default function Signup() {
   const [err, setErr] = useState({}),
     [busy, setBusy] = useState(false),
     [pending, setPending] = useState(false);
+  // backend sign up: the email the code went to, the code typed, its error, verified role
+  const [verifyTo, setVerifyTo] = useState(''),
+    [otp, setOtp] = useState(''),
+    [otpMsg, setOtpMsg] = useState(''),
+    [verified, setVerified] = useState('');
   /** Form field change handler for field k. */
   const ch = k => e =>
     setF(x => ({ ...x, [k]: e.target.type === 'checkbox' ? e.target.checked : e.target.value }));
@@ -49,9 +55,75 @@ export default function Signup() {
     const r = await signup(f);
     setBusy(false);
     if (!r.ok) return setErr({ [r.field || 'form']: r.msg });
+    if (r.verify) return setVerifyTo(r.email);
     if (r.pending) return setPending(true);
     nav(HOME[r.session.role], { replace: true });
   };
+  /** Check the emailed code; then the account can log in (a Society Head after approval). */
+  const submitOtp = async e => {
+    e.preventDefault();
+    setOtpMsg('');
+    setBusy(true);
+    const r = await verifyEmail(verifyTo, otp);
+    setBusy(false);
+    if (!r.ok) return setOtpMsg(r.msg);
+    setVerified(r.role || f.role);
+  };
+  if (verified)
+    return (
+      <AuthFrame title="Email verified." text="Your Terralyt account is almost ready.">
+        <img className="full" src={BASE + 'logo-full.png'} alt="Terralyt" />
+        <h1 style={{ textAlign: 'center' }}>Email verified</h1>
+        <div className="note">
+          {verified === 'head'
+            ? 'Society Head accounts are approved by the System Administrator before the first log in.'
+            : 'You can log in to your account now.'}
+        </div>
+        <Link className="btn" style={{ width: '100%' }} to={`/login?role=${verified}&verified=1`}>
+          Go to log in
+        </Link>
+      </AuthFrame>
+    );
+  if (verifyTo)
+    return (
+      <AuthFrame
+        title="Check your email."
+        text="Enter the verification code to activate your account."
+      >
+        <img className="full" src={BASE + 'logo-full.png'} alt="Terralyt" />
+        <h1 style={{ textAlign: 'center' }}>Verify your email</h1>
+        <p className="mut" style={{ textAlign: 'center' }}>
+          We sent a 6-digit code to
+          <br />
+          <b>{verifyTo}</b>
+        </p>
+        <form onSubmit={submitOtp} noValidate>
+          <label htmlFor="otp">Verification code</label>
+          <input
+            id="otp"
+            type="text"
+            inputMode="numeric"
+            autoComplete="one-time-code"
+            maxLength={6}
+            placeholder="000000"
+            value={otp}
+            onChange={e => setOtp(e.target.value.replace(/\D/g, '').slice(0, 6))}
+          />
+          {otpMsg && (
+            <p className="ferr" role="alert">
+              {otpMsg}
+            </p>
+          )}
+          <button className="btn" style={{ width: '100%' }} disabled={busy}>
+            {busy ? 'Verifying…' : 'Verify email'}
+          </button>
+        </form>
+        <div className="note">The code expires in 10 minutes.</div>
+        <p className="mut" style={{ textAlign: 'center' }}>
+          <Link to="/login">Back to log in</Link>
+        </p>
+      </AuthFrame>
+    );
   if (pending)
     return (
       <AuthFrame

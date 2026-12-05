@@ -1,14 +1,23 @@
 /**
  * Login.jsx: the log in page, and AuthFrame, the layout it shares with the sign up page.
  *
- * Checks the account (lib/auth.js) and sends each role to its own dashboard; the demo buttons fill
- * in the three demo accounts.
+ * Checks the account (lib/auth.js) and sends each role to its own dashboard; without the backend the
+ * demo buttons fill in the three demo accounts.
  */
 import { useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { Logo, useTitle } from '../components/ui.jsx';
 import { BASE } from '../lib/data.js';
-import { login, logout, useSession, HOME, ROLES, DEMO_PASSWORD, EMAIL_RE } from '../lib/auth.js';
+import {
+  login,
+  logout,
+  useSession,
+  HOME,
+  ROLES,
+  DEMO_PASSWORD,
+  EMAIL_RE,
+  API_ON
+} from '../lib/auth.js';
 
 /** Two-column frame for the log in and sign up pages: picture and slogan beside the form. */
 export function AuthFrame({ title, text, children }) {
@@ -82,6 +91,9 @@ export default function Login() {
           </a>
         </div>
       )}
+      {q.get('verified') === '1' && !s && (
+        <div className="note">Email verified. You can log in now.</div>
+      )}
       <h1 style={{ textAlign: 'center' }}>Welcome back</h1>
       <p className="mut" style={{ textAlign: 'center' }}>
         Log in to your account.
@@ -141,24 +153,26 @@ export default function Login() {
       </p>
       {forgot && (
         <div className="note">
-          Password reset needs the email service of the backend, which is not connected yet. Ask the
-          System Administrator to set a new password for you.
+          Password reset by email is not available yet. Ask the System Administrator to set a new
+          password for you.
         </div>
       )}
       <div className="note">
         Administrators can only log in. Five wrong passwords lock an account for five minutes.
       </div>
-      <div className="demo">
-        <b>Demo accounts</b> (until the backend is connected, accounts are kept in this browser).
-        Password <code>{DEMO_PASSWORD}</code>
-        <div className="demob">
-          {Object.entries(ROLES).map(([k, t]) => (
-            <button key={k} type="button" className="btn o sm" onClick={() => demo(k)}>
-              {t}
-            </button>
-          ))}
+      {!API_ON && (
+        <div className="demo">
+          <b>Demo accounts</b> (until the backend is connected, accounts are kept in this browser).
+          Password <code>{DEMO_PASSWORD}</code>
+          <div className="demob">
+            {Object.entries(ROLES).map(([k, t]) => (
+              <button key={k} type="button" className="btn o sm" onClick={() => demo(k)}>
+                {t}
+              </button>
+            ))}
+          </div>
         </div>
-      </div>
+      )}
     </AuthFrame>
   );
 }

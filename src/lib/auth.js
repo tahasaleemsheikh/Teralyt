@@ -1,12 +1,17 @@
 /**
  * auth.js: accounts and sessions.
  *
- * Kept in this browser until the backend exists; then the same functions call the API and the pages
- * stay unchanged. Three roles from the use case diagram: End User, Society Head, System Administrator.
+ * Two modes. With VITE_API_URL set (lib/api.js), log in, sign up and email verification go to the
+ * FastAPI backend (backend/app/routes/auth.py): passwords hashed on the server, a 6-digit code sent
+ * by email on sign up, a JWT access token. Without it (GitHub Pages today), accounts are kept in this
+ * browser and the three demo accounts work. Three roles from the use case diagram: End User, Society Head, System Administrator.
  * Passwords are stored only as a SHA-256 hash; five wrong passwords lock the account for five minutes;
  * Society Head accounts wait for an administrator's approval; administrators cannot sign up.
  */
 import { get, set, update, useStored, now, audit } from './store.js';
+import { apiRequest, API_ON, TOKEN_KEY } from './api.js';
+
+export { API_ON };
 
 export const ROLES = { user: 'End User', head: 'Society Head', admin: 'System Administrator' };
 export const HOME = { user: '/dashboard', head: '/society', admin: '/admin' };
@@ -65,16 +70,19 @@ export async function ensureAccounts() {
   return seeded;
 }
 
+/** A backend session whose access token has expired counts as logged out. */
+const live = s => (s && s.expires && Date.now() > s.expires ? null : s);
 /** The logged-in user's session, or null. */
-export const getSession = () => get('session', null);
+export const getSession = () => live(get('session', null));
 /** React hook: the session; the page re-renders on log in and log out. */
 export function useSession() {
-  return useStored('session', null);
+  return live(useStored('session', null));
 }
 /** Log out the current user (noted in the audit trail). */
 export function logout() {
   const s = getSession();
   if (s) audit(s.name, 'Logged out', ROLES[s.role]);
+  localStorage.removeItem(TOKEN_KEY);
   set('session', null);
 }
 
@@ -88,6 +96,7 @@ export async function login(email, password, role) {
     .toLowerCase();
   if (!EMAIL_RE.test(email)) return { ok: false, msg: 'Enter a valid email address.' };
   if (!password) return { ok: false, msg: 'Enter your password.' };
+  if (API_ON) return apiLogin(email, password, role);
   const users = await ensureAccounts();
   const locks = get('locks', {}),
     lk = locks[email];
@@ -154,6 +163,7 @@ export async function signup({ name, email, password, role }) {
   if (pp) return { ok: false, field: 'password', msg: pp };
   if (!['user', 'head'].includes(role))
     return { ok: false, field: 'role', msg: 'Choose End User or Society Head.' };
+  if (API_ON) return apiSignup(name, email, password, role);
   const users = await ensureAccounts();
   if (users.some(u => u.email === email))
     return {
@@ -176,6 +186,69 @@ export async function signup({ name, email, password, role }) {
   const session = { id: u.id, name: u.name, email: u.email, role: u.role, since: now() };
   set('session', session);
   return { ok: true, session };
+}
+
+// ---- backend (API_ON) ----
+/** Log in through the backend; the server checks the lock, verification and approval. */
+async function apiLogin(email, password, role) {
+  let r;
+  try {
+    r = await apiRequest('/auth/login', {
+      method: 'POST',
+      body: JSON.stringify({ email, password })
+    });
+  } catch (e) {
+    return { ok: false, msg: e.message };
+  }
+  const u = r.user;
+  if (role && u.role !== role)
+    return {
+      ok: false,
+      msg: `This account is registered as ${ROLES[u.role]}, not ${ROLES[role]}.`
+    };
+  localStorage.setItem(TOKEN_KEY, r.access_token);
+  const session = {
+    id: u.id,
+    name: u.name,
+    email: u.email,
+    role: u.role,
+    since: now(),
+    expires: Date.now() + (r.expires_in || 1800) * 1000
+  };
+  set('session', session);
+  audit(u.name, 'Logged in', ROLES[u.role]);
+  return { ok: true, session };
+}
+
+/** Sign up through the backend: the account waits for the code sent by email. */
+async function apiSignup(name, email, password, role) {
+  try {
+    const r = await apiRequest('/auth/signup', {
+      method: 'POST',
+      body: JSON.stringify({ name, email, password, role })
+    });
+    return { ok: true, verify: true, email: r.email || email, role };
+  } catch (e) {
+    return { ok: false, field: 'form', msg: e.message };
+  }
+}
+
+/** Check the 6-digit code sent by email after signing up (backend only). */
+export async function verifyEmail(email, otp) {
+  email = String(email || '')
+    .trim()
+    .toLowerCase();
+  otp = String(otp || '').trim();
+  if (!/^\d{6}$/.test(otp)) return { ok: false, msg: 'Enter the 6-digit verification code.' };
+  try {
+    const r = await apiRequest('/auth/verify-email', {
+      method: 'POST',
+      body: JSON.stringify({ email, otp })
+    });
+    return { ok: true, role: r.role, approval: r.head_approval_status };
+  } catch (e) {
+    return { ok: false, msg: e.message };
+  }
 }
 
 // ---- administrator: manage accounts ----
