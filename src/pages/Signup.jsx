@@ -5,17 +5,19 @@
  * with checks on every field and a password strength meter. With the backend, a 6-digit code is
  * emailed and must be entered before the first log in; without it, End Users are logged in at once.
  */
-import { useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { useEffect, useState } from 'react';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { useTitle } from '../components/ui.jsx';
 import { AuthFrame } from './Login.jsx';
+import GoogleButton from '../components/GoogleButton.jsx';
 import { BASE } from '../lib/data.js';
-import { signup, verifyEmail, passwordProblem, HOME } from '../lib/auth.js';
+import { signup, verifyEmail, resendCode, passwordProblem, HOME, API_ON } from '../lib/auth.js';
 
 /** The sign up page. */
 export default function Signup() {
   useTitle('Sign up');
-  const nav = useNavigate();
+  const nav = useNavigate(),
+    [q] = useSearchParams();
   const [f, setF] = useState({
     name: '',
     email: '',
@@ -28,10 +30,19 @@ export default function Signup() {
     [busy, setBusy] = useState(false),
     [pending, setPending] = useState(false);
   // backend sign up: the email the code went to, the code typed, its error, verified role
-  const [verifyTo, setVerifyTo] = useState(''),
+  // (?verify=email opens the code step, e.g. from the log in page)
+  const [verifyTo, setVerifyTo] = useState(API_ON ? q.get('verify') || '' : ''),
     [otp, setOtp] = useState(''),
     [otpMsg, setOtpMsg] = useState(''),
-    [verified, setVerified] = useState('');
+    [verified, setVerified] = useState(''),
+    [wait, setWait] = useState(0),
+    [otpOk, setOtpOk] = useState('');
+  // seconds until another code may be asked for (the server allows one a minute)
+  useEffect(() => {
+    if (!wait) return;
+    const t = setTimeout(() => setWait(w => w - 1), 1000);
+    return () => clearTimeout(t);
+  }, [wait]);
   /** Form field change handler for field k. */
   const ch = k => e =>
     setF(x => ({ ...x, [k]: e.target.type === 'checkbox' ? e.target.checked : e.target.value }));
@@ -55,7 +66,10 @@ export default function Signup() {
     const r = await signup(f);
     setBusy(false);
     if (!r.ok) return setErr({ [r.field || 'form']: r.msg });
-    if (r.verify) return setVerifyTo(r.email);
+    if (r.verify) {
+      setWait(60);
+      return setVerifyTo(r.email);
+    }
     if (r.pending) return setPending(true);
     nav(HOME[r.session.role], { replace: true });
   };
@@ -68,6 +82,18 @@ export default function Signup() {
     setBusy(false);
     if (!r.ok) return setOtpMsg(r.msg);
     setVerified(r.role || f.role);
+  };
+  /** Ask for a new code. */
+  const resend = async () => {
+    setOtpMsg('');
+    setOtpOk('');
+    setBusy(true);
+    const r = await resendCode(verifyTo);
+    setBusy(false);
+    if (!r.ok) return setOtpMsg(r.msg);
+    setOtp('');
+    setWait(60);
+    setOtpOk('A new code has been sent. Earlier codes no longer work.');
   };
   if (verified)
     return (
@@ -109,6 +135,7 @@ export default function Signup() {
             value={otp}
             onChange={e => setOtp(e.target.value.replace(/\D/g, '').slice(0, 6))}
           />
+          {otpOk && !otpMsg && <p className="fok">{otpOk}</p>}
           {otpMsg && (
             <p className="ferr" role="alert">
               {otpMsg}
@@ -118,7 +145,13 @@ export default function Signup() {
             {busy ? 'Verifying…' : 'Verify email'}
           </button>
         </form>
-        <div className="note">The code expires in 10 minutes.</div>
+        <div className="note">
+          The code expires in 10 minutes. No email? Check the spam folder, or{' '}
+          <button type="button" className="linkbtn" disabled={busy || wait > 0} onClick={resend}>
+            {wait > 0 ? `send a new code in ${wait} s` : 'send a new code'}
+          </button>
+          .
+        </div>
         <p className="mut" style={{ textAlign: 'center' }}>
           <Link to="/login">Back to log in</Link>
         </p>
@@ -200,6 +233,14 @@ export default function Signup() {
           {busy ? 'Creating…' : 'Create account'}
         </button>
       </form>
+      {f.role === 'user' && (
+        <GoogleButton
+          text="signup_with"
+          onDone={r =>
+            r.ok ? nav(HOME[r.session.role], { replace: true }) : setErr({ form: r.msg })
+          }
+        />
+      )}
       <p className="mut" style={{ textAlign: 'center' }}>
         Already registered? <Link to="/login">Log in</Link>
       </p>

@@ -5,7 +5,7 @@ from sqlalchemy.orm import DeclarativeBase, sessionmaker
 from app.core.config import settings
 
 
-database_url = URL.create(
+database_url = settings.DATABASE_URL or URL.create(
     drivername="postgresql+psycopg",
     username=settings.DB_USER,
     password=settings.DB_PASSWORD,
@@ -17,6 +17,11 @@ database_url = URL.create(
 engine = create_engine(
     database_url,
     pool_pre_ping=True,
+    connect_args=(
+        {"check_same_thread": False}
+        if str(database_url).startswith("sqlite")
+        else {}
+    ),
 )
 
 

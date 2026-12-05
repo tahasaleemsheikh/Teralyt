@@ -2,14 +2,24 @@
  * Admin.jsx: the System Administrator's pages.
  *
  * AdminDashboard (overview and audit trail), AdminData (every dataset with verify / flag / pending)
- * and AdminSystem (user accounts: approve, disable, change role, reset password, add, remove).
+ * and AdminSystem (user accounts: approve, reject, disable, change role, reset password, add,
+ * remove). With the backend the accounts and their activity come from the server (syncUsers).
  */
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import AppShell from '../components/AppShell.jsx';
 import { Badge, useAsync, useTitle, fmtNum, Pager } from '../components/ui.jsx';
 import { loadPlots, loadLandmarks } from '../lib/data.js';
-import { useSession, ROLES, addUser, setUser, removeUser, passwordProblem } from '../lib/auth.js';
+import {
+  useSession,
+  ROLES,
+  addUser,
+  setUser,
+  removeUser,
+  resetUserPassword,
+  syncUsers,
+  API_ON
+} from '../lib/auth.js';
 import { DATASETS, useDatasetStates, reviewDataset, useStatusLog } from '../lib/records.js';
 import { useStored, ago, fmtTime, set } from '../lib/store.js';
 
@@ -28,8 +38,8 @@ const useDatasets = () => {
 };
 
 /** Table of the audit trail (who did what, when), newest first, in pages. */
-function AuditTable({ limit = 12, filter }) {
-  const log = useStored('audit', []),
+function AuditTable({ limit = 12, filter, source = 'audit' }) {
+  const log = useStored(source, []),
     [page, setPage] = useState(0);
   const rows = filter ? log.filter(filter) : log,
     pages = Math.ceil(rows.length / limit);
@@ -66,6 +76,9 @@ function AuditTable({ limit = 12, filter }) {
 /** Administrator overview: accounts, pending approvals, datasets to review, recent activity. */
 export function AdminDashboard() {
   useTitle('Admin dashboard');
+  useEffect(() => {
+    syncUsers();
+  }, []);
   const [db] = useAsync(loadPlots),
     [lms] = useAsync(loadLandmarks),
     users = useStored('users', []),
@@ -252,6 +265,14 @@ export function AdminSystem() {
   useTitle('Manage system');
   const s = useSession(),
     users = useStored('users', []);
+  useEffect(() => {
+    syncUsers();
+  }, []);
+  /** Run an account change and show its error, if any. */
+  const run = async p => {
+    const r = await p;
+    if (r && !r.ok) window.alert(r.msg);
+  };
   const [f, setF] = useState({ name: '', email: '', role: 'user', password: '' }),
     [msg, setMsg] = useState(null);
   /** Form field change handler for field k. */
@@ -270,29 +291,16 @@ export function AdminSystem() {
       ''
     );
     if (pw === null) return;
-    const pp = passwordProblem(pw);
-    if (pp) {
-      window.alert(pp);
-      return;
-    }
-    const enc = new TextEncoder().encode('terralyt:' + pw),
-      buf = window.crypto && crypto.subtle ? await crypto.subtle.digest('SHA-256', enc) : null;
-    if (!buf) {
-      window.alert('Password reset needs a secure page (localhost or https).');
-      return;
-    }
-    setUser(
-      s.name,
-      u.id,
-      { hash: [...new Uint8Array(buf)].map(b => b.toString(16).padStart(2, '0')).join('') },
-      'Reset password'
-    );
+    run(resetUserPassword(s.name, u.id, pw));
   };
   return (
     <AppShell>
       <h1>Manage system</h1>
       <p className="mut">
-        User accounts and roles. Accounts are kept in this browser until the backend is connected.
+        User accounts and roles.{' '}
+        {API_ON
+          ? 'Accounts are kept on the Terralyt server.'
+          : 'Accounts are kept in this browser until the backend is connected.'}
       </p>
       <div className="grid g2" style={{ gridTemplateColumns: 'minmax(0,2fr) minmax(260px,1fr)' }}>
         <div className="card">
@@ -326,11 +334,13 @@ export function AdminSystem() {
                             className="mini"
                             value={u.role}
                             onChange={e =>
-                              setUser(
-                                s.name,
-                                u.id,
-                                { role: e.target.value },
-                                'Changed role to ' + ROLES[e.target.value]
+                              run(
+                                setUser(
+                                  s.name,
+                                  u.id,
+                                  { role: e.target.value },
+                                  'Changed role to ' + ROLES[e.target.value]
+                                )
                               )
                             }
                           >
@@ -367,12 +377,35 @@ export function AdminSystem() {
                                   href="#/admin/system"
                                   onClick={e => {
                                     e.preventDefault();
-                                    setUser(s.name, u.id, { status: 'Active' }, 'Approved account');
+                                    run(
+                                      setUser(
+                                        s.name,
+                                        u.id,
+                                        { status: 'Active' },
+                                        'Approved account'
+                                      )
+                                    );
                                   }}
                                 >
                                   Approve
                                 </a>{' '}
                                 ·{' '}
+                                {API_ON && (
+                                  <>
+                                    <a
+                                      href="#/admin/system"
+                                      onClick={e => {
+                                        e.preventDefault();
+                                        run(
+                                          setUser(s.name, u.id, { status: 'Rejected' }, 'Rejected')
+                                        );
+                                      }}
+                                    >
+                                      Reject
+                                    </a>{' '}
+                                    ·{' '}
+                                  </>
+                                )}
                               </>
                             )}
                             {u.status === 'Active' && (
@@ -381,11 +414,13 @@ export function AdminSystem() {
                                   href="#/admin/system"
                                   onClick={e => {
                                     e.preventDefault();
-                                    setUser(
-                                      s.name,
-                                      u.id,
-                                      { status: 'Disabled' },
-                                      'Disabled account'
+                                    run(
+                                      setUser(
+                                        s.name,
+                                        u.id,
+                                        { status: 'Disabled' },
+                                        'Disabled account'
+                                      )
                                     );
                                   }}
                                 >
@@ -400,7 +435,9 @@ export function AdminSystem() {
                                   href="#/admin/system"
                                   onClick={e => {
                                     e.preventDefault();
-                                    setUser(s.name, u.id, { status: 'Active' }, 'Enabled account');
+                                    run(
+                                      setUser(s.name, u.id, { status: 'Active' }, 'Enabled account')
+                                    );
                                   }}
                                 >
                                   Enable
@@ -423,7 +460,7 @@ export function AdminSystem() {
                               onClick={e => {
                                 e.preventDefault();
                                 if (window.confirm('Remove the account of ' + u.name + '?'))
-                                  removeUser(s.name, u.id);
+                                  run(removeUser(s.name, u.id));
                               }}
                             >
                               Remove
@@ -466,10 +503,14 @@ export function AdminSystem() {
       </div>
       <div className="card">
         <h3>Account activity</h3>
-        <AuditTable
-          limit={10}
-          filter={a => /user|account|password|role|Logged|Signed/i.test(a.action)}
-        />
+        {API_ON ? (
+          <AuditTable limit={10} source="authlog" />
+        ) : (
+          <AuditTable
+            limit={10}
+            filter={a => /user|account|password|role|Logged|Signed/i.test(a.action)}
+          />
+        )}
       </div>
       <div className="card">
         <h3>Demo data</h3>

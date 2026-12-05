@@ -11,7 +11,7 @@ import './styles/style.css';
 import './styles/app.css';
 import AppShell, { RequireRole } from './components/AppShell.jsx';
 import { Spinner } from './components/ui.jsx';
-import { ensureAccounts } from './lib/auth.js';
+import { ensureAccounts, resumeSession } from './lib/auth.js';
 import Home from './pages/Home.jsx';
 import Login from './pages/Login.jsx';
 import Signup from './pages/Signup.jsx';
@@ -50,6 +50,8 @@ function PlotRoute() {
 }
 
 ensureAccounts();
+// backend mode: check the saved session is still open on the server
+resumeSession();
 createRoot(document.getElementById('root')).render(
   <HashRouter>
     <Routes>

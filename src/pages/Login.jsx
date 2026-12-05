@@ -1,12 +1,14 @@
 /**
  * Login.jsx: the log in page, and AuthFrame, the layout it shares with the sign up page.
  *
- * Checks the account (lib/auth.js) and sends each role to its own dashboard; without the backend the
- * demo buttons fill in the three demo accounts.
+ * Checks the account (lib/auth.js) and sends each role to its own dashboard. With the backend: Google
+ * sign-in and a forgotten password reset with an emailed code (ForgotPassword). Without it the demo
+ * buttons fill in the three demo accounts.
  */
 import { useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { Logo, useTitle } from '../components/ui.jsx';
+import GoogleButton from '../components/GoogleButton.jsx';
 import { BASE } from '../lib/data.js';
 import {
   login,
@@ -16,7 +18,10 @@ import {
   ROLES,
   DEMO_PASSWORD,
   EMAIL_RE,
-  API_ON
+  API_ON,
+  forgotPassword,
+  resetPassword,
+  passwordProblem
 } from '../lib/auth.js';
 
 /** Two-column frame for the log in and sign up pages: picture and slogan beside the form. */
@@ -40,6 +45,99 @@ export function AuthFrame({ title, text, children }) {
   );
 }
 
+/**
+ * Forgotten password with the backend: step 1 emails a code, step 2 takes the code and a new
+ * password. The answer is the same whether or not the email has an account.
+ */
+function ForgotPassword({ email: start, onDone }) {
+  const [email, setEmail] = useState(start || ''),
+    [sent, setSent] = useState(false),
+    [otp, setOtp] = useState(''),
+    [pw, setPw] = useState(''),
+    [pw2, setPw2] = useState(''),
+    [msg, setMsg] = useState(null),
+    [busy, setBusy] = useState(false);
+  /** Step 1: send the code. */
+  const send = async e => {
+    e.preventDefault();
+    setBusy(true);
+    const r = await forgotPassword(email);
+    setBusy(false);
+    if (!r.ok) return setMsg({ ok: false, msg: r.msg });
+    setSent(true);
+    setMsg({ ok: true, msg: 'If an account uses this email, a 6-digit code is on its way.' });
+  };
+  /** Step 2: the code and the new password. */
+  const reset = async e => {
+    e.preventDefault();
+    if (pw !== pw2) return setMsg({ ok: false, msg: 'The two passwords do not match.' });
+    setBusy(true);
+    const r = await resetPassword(email, otp, pw);
+    setBusy(false);
+    if (!r.ok) return setMsg({ ok: false, msg: r.msg });
+    onDone(email);
+  };
+  const M = () => (msg ? <p className={msg.ok ? 'fok' : 'ferr'}>{msg.msg}</p> : null);
+  if (!sent)
+    return (
+      <form className="note" onSubmit={send} noValidate>
+        <b>Reset your password</b>
+        <p className="small">We will email you a 6-digit code.</p>
+        <label htmlFor="fe">Email</label>
+        <input
+          id="fe"
+          type="email"
+          autoComplete="email"
+          value={email}
+          onChange={e => setEmail(e.target.value)}
+        />
+        <M />
+        <button className="btn sm" disabled={busy}>
+          {busy ? 'Sending…' : 'Send code'}
+        </button>
+      </form>
+    );
+  return (
+    <form className="note" onSubmit={reset} noValidate>
+      <b>Reset your password</b>
+      <M />
+      <label htmlFor="fc">Code from the email</label>
+      <input
+        id="fc"
+        inputMode="numeric"
+        autoComplete="one-time-code"
+        maxLength={6}
+        placeholder="000000"
+        value={otp}
+        onChange={e => setOtp(e.target.value.replace(/\D/g, '').slice(0, 6))}
+      />
+      <label htmlFor="fp">New password</label>
+      <input
+        id="fp"
+        type="password"
+        autoComplete="new-password"
+        value={pw}
+        onChange={e => setPw(e.target.value)}
+      />
+      {pw && passwordProblem(pw) && <p className="ferr">{passwordProblem(pw)}</p>}
+      <label htmlFor="fp2">New password again</label>
+      <input
+        id="fp2"
+        type="password"
+        autoComplete="new-password"
+        value={pw2}
+        onChange={e => setPw2(e.target.value)}
+      />
+      <button className="btn sm" disabled={busy}>
+        {busy ? 'Saving…' : 'Set new password'}
+      </button>{' '}
+      <button type="button" className="linkbtn" disabled={busy} onClick={() => setSent(false)}>
+        Send a new code
+      </button>
+    </form>
+  );
+}
+
 /** Log in page. */
 export default function Login() {
   useTitle('Log in');
@@ -52,19 +150,30 @@ export default function Login() {
   const [msg, setMsg] = useState(''),
     [busy, setBusy] = useState(false),
     [show, setShow] = useState(false),
-    [forgot, setForgot] = useState(false);
+    [forgot, setForgot] = useState(false),
+    [unverified, setUnverified] = useState(false),
+    [info, setInfo] = useState(
+      q.get('verified') === '1' ? 'Email verified. You can log in now.' : ''
+    );
   const next = q.get('next');
+  /** Open the dashboard (or the page the user came for). */
+  const enter = session =>
+    nav(next && next.startsWith('/') ? next : HOME[session.role], { replace: true });
   /** Check the email and password and open the user's dashboard. */
   const submit = async e => {
     e.preventDefault();
     setMsg('');
+    setUnverified(false);
     if (!EMAIL_RE.test(email.trim())) return setMsg('Enter a valid email address.');
     if (!pw) return setMsg('Enter your password.');
     setBusy(true);
     const r = await login(email, pw, role);
     setBusy(false);
-    if (!r.ok) return setMsg(r.msg);
-    nav(next && next.startsWith('/') ? next : HOME[r.session.role], { replace: true });
+    if (!r.ok) {
+      setUnverified(!!r.unverified);
+      return setMsg(r.msg);
+    }
+    enter(r.session);
   };
   /** Fill in a demo account for role r. */
   const demo = r => {
@@ -91,9 +200,7 @@ export default function Login() {
           </a>
         </div>
       )}
-      {q.get('verified') === '1' && !s && (
-        <div className="note">Email verified. You can log in now.</div>
-      )}
+      {info && !s && <p className="fok">{info}</p>}
       <h1 style={{ textAlign: 'center' }}>Welcome back</h1>
       <p className="mut" style={{ textAlign: 'center' }}>
         Log in to your account.
@@ -133,12 +240,21 @@ export default function Login() {
         {msg && (
           <p className="ferr" role="alert">
             {msg}
+            {unverified && (
+              <>
+                {' '}
+                <Link to={'/signup?verify=' + encodeURIComponent(email.trim())}>
+                  Enter or resend the code
+                </Link>
+              </>
+            )}
           </p>
         )}
         <button className="btn" style={{ width: '100%' }} disabled={busy}>
           {busy ? 'Checking…' : 'Log in'}
         </button>
       </form>
+      <GoogleButton onDone={r => (r.ok ? enter(r.session) : setMsg(r.msg))} />
       <p className="mut" style={{ textAlign: 'center' }}>
         <a
           href="#/login"
@@ -151,12 +267,24 @@ export default function Login() {
         </a>{' '}
         · <Link to="/signup">Create account</Link>
       </p>
-      {forgot && (
-        <div className="note">
-          Password reset by email is not available yet. Ask the System Administrator to set a new
-          password for you.
-        </div>
-      )}
+      {forgot &&
+        (API_ON ? (
+          <ForgotPassword
+            email={email.trim()}
+            onDone={em => {
+              setForgot(false);
+              setEmail(em);
+              setPw('');
+              setMsg('');
+              setInfo('Password changed. Log in with your new password.');
+            }}
+          />
+        ) : (
+          <div className="note">
+            Password reset by email needs the backend, which this site is not connected to. Ask the
+            System Administrator to set a new password for you.
+          </div>
+        ))}
       <div className="note">
         Administrators can only log in. Five wrong passwords lock an account for five minutes.
       </div>
