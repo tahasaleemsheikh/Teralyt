@@ -379,6 +379,11 @@ textarea::placeholder {
 }
 option {
   background: #241b12;
+  color: var(--cr);
+}
+.af option {
+  background: #fbf5e8;
+  color: var(--ink);
 }
 input:focus,
 select:focus,
