@@ -21,3 +21,5 @@ dist/
 backend/.env
 backend/venv/
 backend/.venv/
+backend/*.db
+.pytest_cache/

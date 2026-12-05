@@ -243,6 +243,44 @@
   color: var(--ink);
   border-color: #cdb98f;
 }
+/* Google sign-in: "or" divider and the button Google draws */
+.gsi {
+  margin: 14px 0 4px;
+}
+.gsi-or {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  color: var(--mut, #8a7f6a);
+  font-size: 13px;
+  margin-bottom: 12px;
+}
+.gsi-or::before,
+.gsi-or::after {
+  content: '';
+  flex: 1;
+  border-top: 1px solid #dccfb3;
+}
+.gsi-btn {
+  display: flex;
+  justify-content: center;
+  min-height: 44px;
+}
+/* plain text link styled as a button (resend code, back) */
+.linkbtn {
+  background: none;
+  border: 0;
+  padding: 0;
+  color: inherit;
+  text-decoration: underline;
+  cursor: pointer;
+  font: inherit;
+}
+.linkbtn:disabled {
+  opacity: 0.55;
+  cursor: default;
+  text-decoration: none;
+}
 .phead {
   display: flex;
   justify-content: space-between;
