@@ -145,8 +145,7 @@ export default function Login() {
     nav = useNavigate(),
     s = useSession();
   const [email, setEmail] = useState(''),
-    [pw, setPw] = useState(''),
-    [role, setRole] = useState(q.get('role') && ROLES[q.get('role')] ? q.get('role') : 'user');
+    [pw, setPw] = useState('');
   const [msg, setMsg] = useState(''),
     [busy, setBusy] = useState(false),
     [show, setShow] = useState(false),
@@ -159,7 +158,7 @@ export default function Login() {
   /** Open the dashboard (or the page the user came for). */
   const enter = session =>
     nav(next && next.startsWith('/') ? next : HOME[session.role], { replace: true });
-  /** Check the email and password and open the user's dashboard. */
+  /** Check the email and password and open the dashboard of the account's own role. */
   const submit = async e => {
     e.preventDefault();
     setMsg('');
@@ -167,7 +166,7 @@ export default function Login() {
     if (!EMAIL_RE.test(email.trim())) return setMsg('Enter a valid email address.');
     if (!pw) return setMsg('Enter your password.');
     setBusy(true);
-    const r = await login(email, pw, role);
+    const r = await login(email, pw);
     setBusy(false);
     if (!r.ok) {
       setUnverified(!!r.unverified);
@@ -177,7 +176,6 @@ export default function Login() {
   };
   /** Fill in a demo account for role r. */
   const demo = r => {
-    setRole(r);
     setEmail(r + '@terralyt.pk');
     setPw(DEMO_PASSWORD);
     setMsg('');
@@ -229,14 +227,6 @@ export default function Login() {
             {show ? 'Hide' : 'Show'}
           </button>
         </div>
-        <label htmlFor="rl">Role</label>
-        <select id="rl" value={role} onChange={e => setRole(e.target.value)}>
-          {Object.entries(ROLES).map(([k, t]) => (
-            <option key={k} value={k}>
-              {t}
-            </option>
-          ))}
-        </select>
         {msg && (
           <p className="ferr" role="alert">
             {msg}
